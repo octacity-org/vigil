@@ -22,6 +22,9 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
         <>
           <p>{data.headline}</p>
           <p>
+            Kural: <Link href={data.methodology_url}>{data.rule}</Link> · Tanım sürümü: {data.calculation.definition.version}
+          </p>
+          <p>
             <Link href={`/sirketler/${encodeURIComponent(data.company_code)}`}>{data.company_code}</Link> · {data.year}{" "}
             · {data.quarter}. çeyrek
           </p>
