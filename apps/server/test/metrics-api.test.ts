@@ -96,7 +96,7 @@ async function metrics(path: string): Promise<MetricsResponse> {
 
 const metric = (r: MetricsResponse, id: string, type = "point_in_time") =>
   r.metrics.find((m) => m.id === id && m.value.period?.type === type) as Metric;
-const valueOf = (m: Metric | undefined) => (m?.value.status === "ok" ? m.value.value : m?.value.status);
+const shownOf = (m: Metric | undefined) => (m?.value.status === "ok" ? m.value.value : m?.value.status);
 
 describe("choosing the report", () => {
   test("by default: the latest filing of the latest period", async () => {
@@ -108,18 +108,18 @@ describe("choosing the report", () => {
       2,
       "2026-06-30",
     ]);
-    expect(valueOf(metric(r, "current_ratio"))).toBe("1.2");
+    expect(shownOf(metric(r, "current_ratio"))).toBe("1.2");
   });
 
   test("version=first: the first filing of the period", async () => {
     const r = await metrics("/v1/companies/TSTMT/metrics?version=first");
     expect(r.document_id).toBe("9000050");
-    expect(valueOf(metric(r, "current_ratio"))).toBe("1.5");
+    expect(shownOf(metric(r, "current_ratio"))).toBe("1.5");
   });
 
   test("period=2026-1 and version=report:{id}", async () => {
     const q1 = await metrics("/v1/companies/TSTMT/metrics?period=2026-1");
-    expect([q1.document_id, q1.period_end, valueOf(metric(q1, "current_ratio"))]).toEqual([
+    expect([q1.document_id, q1.period_end, shownOf(metric(q1, "current_ratio"))]).toEqual([
       "9000049",
       "2026-03-31",
       "1",
@@ -132,13 +132,13 @@ describe("choosing the report", () => {
 describe("values", () => {
   test("ratios of the first filing", async () => {
     const r = await metrics("/v1/companies/TSTMT/metrics?version=first");
-    expect(["current_ratio", "quick_ratio", "cash_ratio"].map((id) => valueOf(metric(r, id)))).toEqual([
+    expect(["current_ratio", "quick_ratio", "cash_ratio"].map((id) => shownOf(metric(r, id)))).toEqual([
       "1.5",
       "1",
       "0.25",
     ]);
     const margin = metric(r, "gross_margin", "cumulative");
-    expect([margin.label, valueOf(margin), margin.value.period?.start, margin.value.period?.end]).toEqual([
+    expect([margin.label, shownOf(margin), margin.value.period?.start, margin.value.period?.end]).toEqual([
       "Brüt marj",
       "0.25",
       "2026-01-01",
