@@ -10,7 +10,7 @@ import { NotComputable, REASON_LABELS } from "../src/components/NotComputable.ts
 import { SourcedValue } from "../src/components/SourcedValue.tsx";
 import { metrics } from "../src/lib/mock-fixtures.ts";
 
-const CODES: readonly ReasonCode[] = [
+const CODES: ReasonCode[] = [
   "missing_input",
   "zero_denominator",
   "template_not_supported",
