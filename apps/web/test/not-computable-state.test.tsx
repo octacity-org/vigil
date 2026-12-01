@@ -53,7 +53,7 @@ describe("on its own", () => {
     );
   });
 
-  test.each(CODES)("%s with an empty message still says why, in Turkish", (code) => {
+  test.each(CODES)("%s with an empty message still says why, in Turkish", (code: ReasonCode) => {
     const shown = text(renderToStaticMarkup(<NotComputable reason={{ code, message: "", needs: [] }} />));
     expect(shown).toBe(`Hesaplanamaz ${REASON_LABELS[code]}`);
     expect(REASON_LABELS[code]).toMatch(/[ıİşŞğĞüÜöÖçÇ]|[a-z]{4,}/);
