@@ -5,7 +5,7 @@
  * each raw file, so a drift in either is caught. The filings are synthetic (fixtures, #194): one per status.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Quality, QualityResponse } from "@vigil/api-types";
+import type { Quality, QualityQuarter, QualityResponse } from "@vigil/api-types";
 import { fileQuality } from "@vigil/core";
 import { qualityRoutes } from "../src/api/quality.ts";
 import { type ApiHarness, apiHarness } from "./api-harness.ts";
@@ -145,7 +145,8 @@ describe("quarters", () => {
 
   test("?quarter= gives that quarter only, the same as in the full answer", async () => {
     const one = (await api.get<QualityResponse>("/v1/quality?quarter=2026-2")).body;
-    expect(one.quarters).toEqual([quarterOf("2026-2")]);
+    expect(quarterOf("2026-2")).toBeDefined();
+    expect(one.quarters).toEqual([quarterOf("2026-2") as QualityQuarter]);
   });
 
   test("a quarter with nothing loaded is an empty list, not an error", async () => {
