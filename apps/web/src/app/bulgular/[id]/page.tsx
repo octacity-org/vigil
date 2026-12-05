@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CalculationSteps } from "../../../components/CalculationSteps.tsx";
 import { FindingInputs } from "../../../components/FindingInputs.tsx";
 import { ApiClientError, api } from "../../../lib/api.ts";
-import { methodologyHref, ruleCode } from "../../../lib/methodology.ts";
+import { ruleCode, ruleMethodologyHref } from "../../../lib/methodology.ts";
 import { formatValue } from "../../../lib/values.ts";
 
 export const metadata: Metadata = { title: "Bulgu" };
@@ -30,6 +30,10 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
     if (!(cause instanceof ApiClientError)) throw cause;
     error = cause.message;
   }
+
+  const ruleHref = data
+    ? ruleMethodologyHref(data.rule, data.methodology_url ?? data.calculation.definition.url)
+    : "/metodoloji";
 
   return (
     <div className="page-stack">
@@ -58,7 +62,15 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
             <div>
               <dt>Kural</dt>
               <dd>
-                {ruleCode(data.rule)} · <code>{data.rule}</code>
+                <Link href={ruleHref}>
+                  {ruleCode(data.rule)} · <code>{data.rule}</code>
+                </Link>
+              </dd>
+            </div>
+            <div>
+              <dt>Tanım sürümü</dt>
+              <dd>
+                <code>{data.calculation.definition.version}</code>
               </dd>
             </div>
             <div>
@@ -96,7 +108,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
         </>
       )}
       <p>
-        <Link href={methodologyHref(data?.methodology_url)}>Metodoloji: bu bulgu nasıl hesaplanır?</Link>
+        <Link href={ruleHref}>Metodoloji: bu bulgu nasıl hesaplanır?</Link>
       </p>
     </div>
   );

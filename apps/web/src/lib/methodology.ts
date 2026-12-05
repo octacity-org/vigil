@@ -309,3 +309,24 @@ export const DECISION_RECORDS: readonly DecisionRecord[] = [
 
 /** `S1` from `S1 — Brüt marj değişimi`; the rule id itself when the rule has no definition here (#247). */
 export const ruleCode = (rule: string) => FINDING_DEFINITIONS.find((d) => d.id === rule)?.title.split(" — ")[0] ?? rule;
+
+/**
+ * Methodology anchor for a finding rule (#249): points to its definition card on `/metodoloji`, or falls back to the
+ * finding definitions section (`#bulgular`) when the rule has no dedicated entry yet.
+ */
+export function ruleMethodologyHref(rule: string, methodologyUrl?: string | null): string {
+  if (FINDING_DEFINITIONS.some((d) => d.id === rule)) {
+    return `/metodoloji#${encodeURIComponent(rule)}`;
+  }
+  const fromUrl = methodologyUrl
+    ?.replace(/^\/methodology\/?/, "")
+    .replace(/^\/metodoloji#?/, "")
+    .trim();
+  if (
+    fromUrl &&
+    (FINDING_DEFINITIONS.some((d) => d.id === fromUrl) || METRIC_DEFINITIONS.some((d) => d.id === fromUrl))
+  ) {
+    return `/metodoloji#${encodeURIComponent(fromUrl)}`;
+  }
+  return "/metodoloji#bulgular";
+}
