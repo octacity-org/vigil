@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" width="1120" height="760" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <rect width="1120" height="760" fill="#f8fafc"/>
+  <!-- Top nav -->
+  <rect x="0" y="0" width="1120" height="56" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="28" y="35" font-size="18" font-weight="700" fill="#0f172a">Vigil</text>
+  <text x="110" y="34" font-size="13" font-weight="700" fill="#1d4ed8">İlk Kurulum</text>
+  <text x="210" y="34" font-size="12" fill="#64748b">Yerel arşiv boş olduğunda açılır · http://localhost</text>
+
+  <!-- Header -->
+  <text x="32" y="98" font-size="24" font-weight="700" fill="#0f172a">Hoş geldiniz — KAP verilerini yerel arşivinize indirin</text>
+  <text x="32" y="120" font-size="13" fill="#475569">Vigil verileri yalnızca kendi bilgisayarınızda saklar. Başlamak için indirilecek dönemleri seçin.</text>
+
+  <!-- Left: Quarter selection -->
+  <rect x="32" y="142" width="540" height="390" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="172" font-size="16" font-weight="700" fill="#0f172a">1. Dönem seçimi</text>
+  <text x="52" y="192" font-size="12" fill="#64748b">Önerilen: son 2 çeyrek (hızlı başlangıç, ~500 MB)</text>
+
+  <!-- Checkbox rows -->
+  <rect x="52" y="210" width="500" height="44" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+  <rect x="66" y="223" width="18" height="18" rx="3" fill="#1d4ed8"/>
+  <text x="71" y="236" font-size="12" font-weight="700" fill="#ffffff">✓</text>
+  <text x="96" y="237" font-size="13" font-weight="600" fill="#0f172a">2026 · 2. çeyrek</text>
+  <text x="410" y="237" font-size="12" fill="#475569">~250 MB · ~740 rapor</text>
+
+  <rect x="52" y="264" width="500" height="44" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+  <rect x="66" y="277" width="18" height="18" rx="3" fill="#1d4ed8"/>
+  <text x="71" y="290" font-size="12" font-weight="700" fill="#ffffff">✓</text>
+  <text x="96" y="291" font-size="13" font-weight="600" fill="#0f172a">2026 · 1. çeyrek</text>
+  <text x="410" y="291" font-size="12" fill="#475569">~245 MB · ~730 rapor</text>
+
+  <rect x="52" y="318" width="500" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+  <rect x="66" y="331" width="18" height="18" rx="3" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="96" y="345" font-size="13" fill="#334155">2025 · 4. çeyrek (yıl sonu)</text>
+  <text x="410" y="345" font-size="12" fill="#64748b">~260 MB · ~750 rapor</text>
+
+  <rect x="52" y="372" width="500" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+  <rect x="66" y="385" width="18" height="18" rx="3" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="96" y="399" font-size="13" fill="#334155">2025 · 3. çeyrek</text>
+  <text x="410" y="399" font-size="12" fill="#64748b">~240 MB · ~720 rapor</text>
+
+  <!-- Disk use summary -->
+  <rect x="52" y="434" width="500" height="80" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="68" y="458" font-size="12" font-weight="700" fill="#0f172a">Disk kullanımı</text>
+  <text x="68" y="478" font-size="12" fill="#334155">Seçilen tahmini boyut: ~495 MB · Boş disk alanı: 42,8 GB</text>
+  <rect x="68" y="490" width="468" height="10" rx="5" fill="#e2e8f0"/>
+  <rect x="68" y="490" width="46" height="10" rx="5" fill="#2563eb"/>
+
+  <!-- Right: Progress panel -->
+  <rect x="596" y="142" width="492" height="390" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="616" y="172" font-size="16" font-weight="700" fill="#0f172a">2. İndirme ve işleme durumu</text>
+  <text x="616" y="192" font-size="12" fill="#64748b">Canlı ilerleme akışı (SSE · GET /v1/downloads/events)</text>
+
+  <!-- Quarter 1 progress -->
+  <rect x="616" y="212" width="452" height="86" rx="6" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="632" y="236" font-size="13" font-weight="700" fill="#166534">2026 · 2. çeyrek — Tamamlandı</text>
+  <text x="632" y="256" font-size="12" fill="#15803d">740 / 740 dosya kaydedildi · 0 hata · 248 MB</text>
+  <rect x="632" y="270" width="420" height="10" rx="5" fill="#bbf7d0"/>
+  <rect x="632" y="270" width="420" height="10" rx="5" fill="#16a34a"/>
+
+  <!-- Quarter 2 progress -->
+  <rect x="616" y="314" width="452" height="96" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="632" y="338" font-size="13" font-weight="700" fill="#1e40af">2026 · 1. çeyrek — İndiriliyor...</text>
+  <text x="632" y="358" font-size="12" fill="#1d4ed8">412 / 730 dosya (%56) · KAP hız sınırı uygulanıyor</text>
+  <rect x="632" y="372" width="420" height="10" rx="5" fill="#dbeafe"/>
+  <rect x="632" y="372" width="236" height="10" rx="5" fill="#2563eb"/>
+  <text x="632" y="398" font-size="11" fill="#475569">İndirme arka planda devam eder; hazır olan bulgular hemen açılabilir.</text>
+
+  <!-- Action buttons -->
+  <rect x="616" y="438" width="214" height="40" rx="6" fill="#1d4ed8"/>
+  <text x="652" y="463" font-size="13" font-weight="600" fill="#ffffff">İndirmeyi başlat</text>
+  <rect x="844" y="438" width="224" height="40" rx="6" fill="#ffffff" stroke="#1d4ed8"/>
+  <text x="886" y="463" font-size="13" font-weight="600" fill="#1d4ed8">Bulgulara git →</text>
+  <text x="616" y="502" font-size="11" fill="#64748b">Dönemleri daha sonra Ayarlar sayfasından ekleyebilir veya silebilirsiniz.</text>
+
+  <!-- Disclaimer footer -->
+  <rect x="32" y="652" width="1056" height="76" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="52" y="678" font-size="12" font-weight="700" fill="#92400e">Yasal uyarı · Yatırım tavsiyesi değildir</text>
+  <text x="52" y="698" font-size="12" fill="#78350f">Vigil yerel olarak çalışır; KAP verilerini sizin adınıza indirir ve açık kurallarla işler. Yatırım tavsiyesi veya fiyat bilgisi sunmaz.</text>
+  <text x="52" y="716" font-size="11" fill="#92400e">Ayrıntılar: /metodoloji</text>
+</svg>

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 880" width="1120" height="880" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <rect width="1120" height="880" fill="#f8fafc"/>
+  <!-- Top nav -->
+  <rect x="0" y="0" width="1120" height="56" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="28" y="35" font-size="18" font-weight="700" fill="#0f172a">Vigil</text>
+  <text x="110" y="34" font-size="13" font-weight="700" fill="#1d4ed8">Bulgular</text>
+  <text x="188" y="34" font-size="13" fill="#475569">Şirketler</text>
+  <text x="266" y="34" font-size="13" fill="#475569">Kalite</text>
+  <text x="326" y="34" font-size="13" fill="#475569">Metodoloji</text>
+  <text x="416" y="34" font-size="13" fill="#475569">Ayarlar</text>
+
+  <!-- Card Header -->
+  <text x="32" y="96" font-size="22" font-weight="700" fill="#0f172a">Brüt kâr marjında çeyreklik değişim</text>
+  <text x="32" y="120" font-size="14" fill="#334155">3 aylık brüt marj %47,50'den %21,54'e geriledi. (Yalnızca olgusal değişim, yönlendirici dil yok)</text>
+
+  <!-- Key facts strip -->
+  <rect x="32" y="138" width="1056" height="72" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="160" font-size="11" font-weight="600" fill="#64748b">Şirket</text>
+  <text x="52" y="184" font-size="14" font-weight="700" fill="#1d4ed8">KATMR</text>
+
+  <text x="180" y="160" font-size="11" font-weight="600" fill="#64748b">Dönem</text>
+  <text x="180" y="184" font-size="14" font-weight="600" fill="#0f172a">2026 · 2. çeyrek</text>
+
+  <text x="360" y="160" font-size="11" font-weight="600" fill="#64748b">Kural (metodoloji bağlantısı)</text>
+  <text x="360" y="184" font-size="14" font-weight="600" fill="#1d4ed8">S1 · gross_margin_change ↗</text>
+
+  <text x="640" y="160" font-size="11" font-weight="600" fill="#64748b">Tanım sürümü</text>
+  <text x="640" y="184" font-size="14" font-family="monospace" fill="#0f172a">2026-11-01</text>
+
+  <text x="820" y="160" font-size="11" font-weight="600" fill="#64748b">Değişim</text>
+  <text x="820" y="184" font-size="16" font-weight="700" fill="#0f172a">−25,96 yüzde puan</text>
+
+  <!-- Step-by-step calculation -->
+  <rect x="32" y="228" width="1056" height="234" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="258" font-size="16" font-weight="700" fill="#0f172a">Hesaplama (adım adım doğrulanabilir)</text>
+  <text x="52" y="280" font-size="12" fill="#475569">Formül: (gross_profit_q / revenue_q − gross_profit_q_prior / revenue_q_prior) × 10000</text>
+
+  <text x="52" y="310" font-size="12" font-family="monospace" fill="#0f172a">1. gross_profit_q        Brüt kâr, 3 aylık, 2026  =  189.492.068 TL  [kaynak]</text>
+  <text x="52" y="332" font-size="12" font-family="monospace" fill="#0f172a">2. revenue_q             Hasılat, 3 aylık, 2026   =  879.599.263 TL  [kaynak]</text>
+  <text x="52" y="354" font-size="12" font-family="monospace" fill="#1e40af">3. margin_q              Brüt marj, 2026 Ç2       =  gross_profit_q / revenue_q  =  0.215430</text>
+  <text x="52" y="376" font-size="12" font-family="monospace" fill="#0f172a">4. gross_profit_q_prior  Brüt kâr, 3 aylık, 2025  =  330.145.678 TL  [kaynak]</text>
+  <text x="52" y="398" font-size="12" font-family="monospace" fill="#0f172a">5. revenue_q_prior       Hasılat, 3 aylık, 2025   =  694.991.758 TL  [kaynak]</text>
+  <text x="52" y="420" font-size="12" font-family="monospace" fill="#1e40af">6. margin_q_prior        Brüt marj, 2025 Ç2       =  gross_profit_q_prior / revenue_q_prior  =  0.475035</text>
+  <text x="52" y="444" font-size="12" font-weight="700" font-family="monospace" fill="#0f172a">7. change_bps            Değişim (baz puan)       =  (margin_q − margin_q_prior) × 10000  =  −2596 (−25,96 yp)</text>
+
+  <!-- Inputs with KAP sources -->
+  <rect x="32" y="478" width="1056" height="176" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="508" font-size="16" font-weight="700" fill="#0f172a">Girdiler ve KAP kaynakları</text>
+  <rect x="52" y="520" width="1016" height="28" fill="#f1f5f9"/>
+  <text x="64" y="538" font-size="11" font-weight="700" fill="#334155">Adım</text>
+  <text x="260" y="538" font-size="11" font-weight="700" fill="#334155">Değer</text>
+  <text x="430" y="538" font-size="11" font-weight="700" fill="#334155">Tablo / Satır / Sütun</text>
+  <text x="860" y="538" font-size="11" font-weight="700" fill="#334155">KAP Bildirimi</text>
+
+  <text x="64" y="570" font-size="12" fill="#0f172a">Brüt kâr, 3 aylık, 2026</text>
+  <text x="260" y="570" font-size="12" font-weight="600" fill="#1d4ed8">189.492.068 TL</text>
+  <text x="430" y="570" font-size="12" fill="#334155">Kâr/Zarar (310003) · row-5 · col-6 (3 Aylık)</text>
+  <text x="860" y="570" font-size="12" fill="#1d4ed8">KAP #1651411 ↗</text>
+  <line x1="52" y1="584" x2="1068" y2="584" stroke="#e2e8f0"/>
+
+  <text x="64" y="608" font-size="12" fill="#0f172a">Hasılat, 3 aylık, 2026</text>
+  <text x="260" y="608" font-size="12" font-weight="600" fill="#1d4ed8">879.599.263 TL</text>
+  <text x="430" y="608" font-size="12" fill="#334155">Kâr/Zarar (310003) · row-3 · col-6 (3 Aylık)</text>
+  <text x="860" y="608" font-size="12" fill="#1d4ed8">KAP #1651411 ↗</text>
+  <text x="64" y="638" font-size="11" fill="#64748b">... 2025 karşılaştırmalı satırları aynı kaynak biçimiyle listelenir.</text>
+
+  <!-- Thresholds & Methodology link -->
+  <rect x="32" y="670" width="1056" height="86" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="698" font-size="15" font-weight="700" fill="#0f172a">Eşikler</text>
+  <text x="120" y="698" font-size="12" fill="#64748b">Eşik sürümü: 2026-11-01 · Bir değişim bu eşikleri aştığı için listelenir.</text>
+  <text x="52" y="726" font-size="12" font-family="monospace" fill="#334155">min_revenue_try = 100.000.000   ·   min_abs_change_bps = 1.000</text>
+  <text x="760" y="726" font-size="12" font-weight="600" fill="#1d4ed8">Metodoloji: bu bulgu nasıl hesaplanır? →</text>
+
+  <!-- Disclaimer footer -->
+  <rect x="32" y="776" width="1056" height="72" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="52" y="802" font-size="12" font-weight="700" fill="#92400e">Yasal uyarı · Yatırım tavsiyesi değildir</text>
+  <text x="52" y="824" font-size="12" fill="#78350f">Bu kart yalnızca finansal tablo değişimini ve hesaplama adımlarını gösterir; alım, satım veya elde tutma önerisi değildir.</text>
+</svg>
