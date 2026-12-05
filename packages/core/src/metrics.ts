@@ -312,3 +312,106 @@ export function threeMonthGrossMargin(filing: ParsedFiling): ThreeMonthGrossMarg
   const prior_year = margin(columns.prior_year);
   return { current, prior_year, change_points: marginChangePoints(current, prior_year), columns };
 }
+
+export interface MonetaryAndFinanceInputs {
+  /** `Net Parasal Pozisyon Kazançları (Kayıpları)` (TMS 29, pre-tax). Never removed; read alongside finance expense. */
+  net_monetary_position?: Input<bigint>;
+  /** `Finansman Giderleri` as filed (usually negative; preserved as filed). */
+  finance_expenses?: Input<bigint>;
+  /** `Finansman Gelirleri` as filed (optional). */
+  finance_income?: Input<bigint>;
+}
+
+export interface MonetaryAndFinance {
+  /** Net monetary position gain/loss (TMS 29, pre-tax). */
+  net_monetary_position: Result<bigint>;
+  /** Finance expenses as filed. */
+  finance_expenses: Result<bigint>;
+  /** Finance income as filed. */
+  finance_income: Result<bigint>;
+  /** Net finance: `finance_income + finance_expenses` when both are available. */
+  net_finance: Result<bigint>;
+  /** Combined pre-tax effect of monetary position and finance expenses: `net_monetary_position + finance_expenses`. */
+  combined: Result<bigint>;
+}
+
+/** Normalize a single `Input<bigint>` into a `Result<bigint>`, never turning missing into 0. */
+function singleResult(code: string, input: Input<bigint>): Result<bigint> {
+  if (input !== null && input !== undefined && typeof input === "object") return input;
+  const c = collect({ [code]: input });
+  return "values" in c ? ok(c.values[code] as bigint) : c;
+}
+
+/**
+ * Net monetary position gain/loss reported side by side with finance expense (financial rule 8, #64).
+ * Net monetary position is never stripped out; both lines and their exact `bigint` sum are exposed together.
+ * Missing or unreported inputs stay `not_computable` / `not_reported` (#65), never 0.
+ */
+export function monetaryPositionAndFinance(inputs: MonetaryAndFinanceInputs = {}): MonetaryAndFinance {
+  const net_monetary_position = singleResult("net_monetary_position_gain", inputs.net_monetary_position);
+  const finance_expenses = singleResult("finance_expenses", inputs.finance_expenses);
+  const finance_income = singleResult("finance_income", inputs.finance_income);
+
+  const netFinanceCheck = collect({ finance_income, finance_expenses });
+  const net_finance: Result<bigint> =
+    "values" in netFinanceCheck
+      ? ok(netFinanceCheck.values.finance_income + netFinanceCheck.values.finance_expenses)
+      : netFinanceCheck;
+
+  const combinedCheck = collect({ net_monetary_position_gain: net_monetary_position, finance_expenses });
+  const combined: Result<bigint> =
+    "values" in combinedCheck
+      ? ok(combinedCheck.values.net_monetary_position_gain + combinedCheck.values.finance_expenses)
+      : combinedCheck;
+
+  return { net_monetary_position, finance_expenses, finance_income, net_finance, combined };
+}
+
+export interface MonetaryAndFinancePeriod extends MonetaryAndFinance {
+  column: string;
+  period_type: string | null;
+  period_start: string | null;
+  period_end: string | null;
+}
+
+/**
+ * Extract net monetary position and finance expense side by side for every period column of a filing's income
+ * statement (#64), resolving rows through the row maps (`net_monetary_position_gain`, `finance_expenses`,
+ * `finance_income`).
+ */
+export function monetaryPositionAndFinanceFromFiling(filing: ParsedFiling): MonetaryAndFinancePeriod[] {
+  const resolved = resolveRows(filing, defaultRowMaps());
+  const role =
+    INCOME_STATEMENT_ROLES.find((r) => filing.role_codes.includes(r)) ??
+    filing.facts.find((f) => f.statement_type === "INCOME_STATEMENT")?.role_code;
+  if (role === undefined) return [];
+
+  const incomeFacts = filing.facts.filter((f) => f.role_code === role);
+  const byColumn = new Map<
+    string,
+    { period_type: string | null; period_start: string | null; period_end: string | null }
+  >();
+  for (const f of incomeFacts) {
+    if (!byColumn.has(f.column_class)) {
+      byColumn.set(f.column_class, {
+        period_type: f.period_type,
+        period_start: f.period_start,
+        period_end: f.period_end,
+      });
+    }
+  }
+  const columns = [...byColumn.keys()].sort();
+  return columns.map((column) => {
+    const meta = byColumn.get(column) ?? { period_type: null, period_start: null, period_end: null };
+    const read = (item: string): Result<bigint> => {
+      const f = canonicalFact(filing, resolved, item, column, [role]);
+      return f === undefined ? notReported() : ok(f.normalized_value_tl);
+    };
+    const values = monetaryPositionAndFinance({
+      net_monetary_position: read("net_monetary_position_gain"),
+      finance_expenses: read("finance_expenses"),
+      finance_income: read("finance_income"),
+    });
+    return { column, ...meta, ...values };
+  });
+}
