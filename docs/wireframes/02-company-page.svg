@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 880" width="1120" height="880" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <rect width="1120" height="880" fill="#f8fafc"/>
+  <!-- Top nav -->
+  <rect x="0" y="0" width="1120" height="56" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="28" y="35" font-size="18" font-weight="700" fill="#0f172a">Vigil</text>
+  <text x="110" y="34" font-size="13" fill="#475569">Bulgular</text>
+  <text x="188" y="34" font-size="13" font-weight="700" fill="#1d4ed8">Şirketler</text>
+  <line x1="188" y1="42" x2="244" y2="42" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="266" y="34" font-size="13" fill="#475569">Kalite</text>
+  <text x="326" y="34" font-size="13" fill="#475569">Metodoloji</text>
+  <text x="416" y="34" font-size="13" fill="#475569">Ayarlar</text>
+
+  <!-- Company Header -->
+  <rect x="32" y="76" width="1056" height="106" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="108" font-size="22" font-weight="700" fill="#0f172a">KATMR — Katmerciler Araç Üstü Ekipman Sanayi ve Ticaret A.Ş.</text>
+  <text x="52" y="130" font-size="12" fill="#475569">Sektör: İmalat · Şablon: Genel · Konsolide · Birim: TL</text>
+  <!-- Quality badge -->
+  <rect x="890" y="88" width="176" height="28" rx="14" fill="#dcfce7" stroke="#86efac"/>
+  <text x="908" y="107" font-size="12" font-weight="700" fill="#166534">Veri kalitesi: Geçti</text>
+  <!-- Report selector -->
+  <text x="52" y="160" font-size="12" font-weight="600" fill="#334155">Raporlar:</text>
+  <rect x="120" y="142" width="136" height="26" rx="4" fill="#1d4ed8"/>
+  <text x="134" y="159" font-size="12" font-weight="600" fill="#ffffff">2026 Ç2 (Güncel)</text>
+  <rect x="266" y="142" width="104" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="288" y="159" font-size="12" fill="#334155">2026 Ç1</text>
+  <rect x="380" y="142" width="104" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="402" y="159" font-size="12" fill="#334155">2025 Ç4</text>
+
+  <!-- Visually distinct 3-month vs cumulative toggle -->
+  <rect x="32" y="198" width="1056" height="64" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="52" y="224" font-size="13" font-weight="700" fill="#0f172a">Dönem görünümü (görsel olarak ayrışık):</text>
+  <text x="52" y="244" font-size="11" fill="#64748b">3 aylık ve kümülatif tutarlar aynı renkte gösterilmez; her sütun başlığında dönem etiketi yer alır.</text>
+  <rect x="708" y="212" width="170" height="36" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="726" y="235" font-size="12" font-weight="700" fill="#1e40af">● 3 Aylık (Çeyreklik)</text>
+  <rect x="890" y="212" width="176" height="36" rx="6" fill="#fef3c7" stroke="#d97706"/>
+  <text x="908" y="235" font-size="12" font-weight="600" fill="#92400e">○ Kümülatif (Yıl başı)</text>
+
+  <!-- Left: Statement Tabs & Table -->
+  <rect x="32" y="278" width="660" height="476" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <!-- Tabs -->
+  <rect x="48" y="294" width="136" height="32" rx="5" fill="#1d4ed8"/>
+  <text x="64" y="314" font-size="12" font-weight="600" fill="#ffffff">Gelir Tablosu</text>
+  <rect x="192" y="294" width="96" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="214" y="314" font-size="12" fill="#334155">Bilanço</text>
+  <rect x="296" y="294" width="110" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="314" y="314" font-size="12" fill="#334155">Nakit Akışı</text>
+  <rect x="414" y="294" width="136" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="428" y="314" font-size="12" fill="#334155">Özkaynak Değişimi</text>
+
+  <!-- Table header with period pills -->
+  <rect x="48" y="340" width="628" height="46" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="60" y="368" font-size="12" font-weight="700" fill="#334155">Kalem (KAP satırı)</text>
+  <rect x="352" y="346" width="144" height="18" rx="4" fill="#dbeafe"/>
+  <text x="364" y="359" font-size="10" font-weight="700" fill="#1e40af">3 AYLIK · 2026 Ç2</text>
+  <text x="368" y="378" font-size="10" fill="#475569">01.04.2026 – 30.06.2026</text>
+  <rect x="514" y="346" width="148" height="18" rx="4" fill="#fef3c7"/>
+  <text x="524" y="359" font-size="10" font-weight="700" fill="#92400e">KÜMÜLATİF · 2026 6A</text>
+  <text x="526" y="378" font-size="10" fill="#475569">01.01.2026 – 30.06.2026</text>
+
+  <!-- Statement rows -->
+  <text x="60" y="412" font-size="12" fill="#0f172a">Hasılat</text>
+  <text x="412" y="412" font-size="12" font-weight="600" fill="#1d4ed8">879.599.263</text>
+  <text x="572" y="412" font-size="12" fill="#475569">1.558.895.376</text>
+  <line x1="48" y1="426" x2="676" y2="426" stroke="#e2e8f0"/>
+
+  <text x="60" y="452" font-size="12" font-weight="700" fill="#0f172a">Ticari Faaliyetlerden Brüt Kâr</text>
+  <text x="412" y="452" font-size="12" font-weight="700" fill="#1d4ed8">189.492.068</text>
+  <text x="572" y="452" font-size="12" font-weight="700" fill="#334155">431.204.812</text>
+  <line x1="48" y1="466" x2="676" y2="466" stroke="#e2e8f0"/>
+
+  <!-- Sourced value popover sketch -->
+  <rect x="330" y="482" width="330" height="110" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="346" y="504" font-size="12" font-weight="700" fill="#0f172a">Kaynak penceresi (tıklanınca açılır)</text>
+  <text x="346" y="524" font-size="11" fill="#334155">Bildirim: KAP #1651411 · Tablo: 310003</text>
+  <text x="346" y="542" font-size="11" fill="#334155">Satır: row-5 · Sütun: col-6 (3 Aylık)</text>
+  <text x="346" y="560" font-size="11" fill="#334155">Bildirilen metin: 189.492.068 (TL)</text>
+  <text x="346" y="578" font-size="11" font-weight="600" fill="#1d4ed8">KAP bildirimini aç ↗</text>
+
+  <!-- Empty / not reported cell note -->
+  <rect x="48" y="612" width="628" height="122" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+  <text x="64" y="636" font-size="12" font-weight="700" fill="#334155">Boş hücre ve hesaplanamaz değer kuralları</text>
+  <text x="64" y="658" font-size="12" fill="#475569">• Bildirilmemiş hücre "—" olarak gösterilir; asla 0 yazılmaz.</text>
+  <text x="64" y="678" font-size="12" fill="#475569">• Her sayı tıklanabilir kaynak bileşenidir (SourcedValue).</text>
+  <text x="64" y="698" font-size="12" fill="#475569">• Seçili sekme ve dönem tercihi URL'de saklanır (?tab=...&amp;view=3m).</text>
+
+  <!-- Right: Metrics panel including Not Computable state -->
+  <rect x="708" y="278" width="380" height="476" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="728" y="308" font-size="16" font-weight="700" fill="#0f172a">Ölçütler</text>
+  <text x="728" y="326" font-size="11" fill="#64748b">Her ölçüt tıklanınca hesaplama adımlarını açar</text>
+
+  <!-- Computed metric -->
+  <rect x="728" y="342" width="340" height="92" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="742" y="364" font-size="13" font-weight="700" fill="#0f172a">Brüt kâr marjı</text>
+  <rect x="850" y="350" width="56" height="18" rx="4" fill="#dbeafe"/>
+  <text x="858" y="363" font-size="10" font-weight="700" fill="#1e40af">3 Aylık</text>
+  <text x="996" y="364" font-size="14" font-weight="700" fill="#0f172a">%21,54</text>
+  <text x="742" y="388" font-size="11" fill="#475569">▸ Formül: gross_profit_q / revenue_q</text>
+  <text x="742" y="408" font-size="11" fill="#1d4ed8">Tanım (2026-11-01) → /metodoloji#gross_margin</text>
+
+  <!-- Not computable state 1 -->
+  <rect x="728" y="450" width="340" height="130" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="742" y="472" font-size="13" font-weight="700" fill="#0f172a">Net borç / FAVÖK</text>
+  <rect x="944" y="458" width="110" height="20" rx="4" fill="#ffedd5" stroke="#fb923c"/>
+  <text x="954" y="472" font-size="11" font-weight="700" fill="#9a3412">Hesaplanamaz</text>
+  <text x="742" y="500" font-size="11" font-weight="600" fill="#9a3412">Neden:</text>
+  <text x="742" y="516" font-size="11" fill="#7c2d12">Son 12 ay (TTM) FAVÖK için önceki yıl sonu</text>
+  <text x="742" y="532" font-size="11" fill="#7c2d12">raporu ve TÜFE serisi gerekli.</text>
+  <text x="742" y="556" font-size="11" font-weight="600" fill="#9a3412">Gereken veri: 2025 Ç4 raporu, TÜFE serisi</text>
+
+  <!-- Not computable state 2 (template not supported) -->
+  <rect x="728" y="596" width="340" height="114" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="742" y="618" font-size="13" font-weight="700" fill="#0f172a">3 aylık işletme nakit akışı</text>
+  <rect x="944" y="604" width="110" height="20" rx="4" fill="#ffedd5" stroke="#fb923c"/>
+  <text x="954" y="618" font-size="11" font-weight="700" fill="#9a3412">Hesaplanamaz</text>
+  <text x="742" y="646" font-size="11" fill="#7c2d12">Nakit akış tablosu kümülatiftir; 3 aylık değer</text>
+  <text x="742" y="662" font-size="11" fill="#7c2d12">için önceki çeyrek (2026 Ç1) raporu gerekir.</text>
+  <text x="742" y="686" font-size="11" font-weight="600" fill="#9a3412">Gereken veri: 2026 Ç1 raporu</text>
+
+  <!-- Disclaimer footer -->
+  <rect x="32" y="776" width="1056" height="72" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="52" y="802" font-size="12" font-weight="700" fill="#92400e">Yasal uyarı · Yatırım tavsiyesi değildir</text>
+  <text x="52" y="824" font-size="12" fill="#78350f">Tüm tutarlar KAP bildirimlerinden alınır. Hesaplanamayan ölçütler hiçbir zaman sıfır olarak gösterilmez.</text>
+</svg>
