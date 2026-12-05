@@ -415,3 +415,150 @@ export function monetaryPositionAndFinanceFromFiling(filing: ParsedFiling): Mone
     return { column, ...meta, ...values };
   });
 }
+
+export const DAYS_PER_YEAR = 365;
+
+export interface DayCount {
+  /** Balance at period end / annual flow × 365. */
+  period_end: Result<number>;
+  /** Average balance ((period end + prior year end) / 2) / annual flow × 365. */
+  average: Result<number>;
+}
+
+/** Positive magnitude of a flow (cost of sales is filed negative in KAP). */
+function absAmount(v: Amount): number {
+  return Math.abs(Number(v));
+}
+
+function dayCount(
+  balanceCode: string,
+  balanceEnd: Input<Amount>,
+  balancePriorYearEnd: Input<Amount>,
+  flowCode: string,
+  annualFlow: Input<Amount>,
+  useAbsFlow: boolean,
+): DayCount {
+  const denom = (v: Amount) => (useAbsFlow ? absAmount(v) : Number(v));
+
+  const endCheck = collect({ [balanceCode]: balanceEnd, [flowCode]: annualFlow } as Record<string, Input<Amount>>);
+  let period_end: Result<number>;
+  if (!("values" in endCheck)) {
+    period_end = endCheck;
+  } else {
+    const flow = denom(endCheck.values[flowCode] as Amount);
+    period_end =
+      flow === 0
+        ? zeroDenominator(flowCode)
+        : ok((Number(endCheck.values[balanceCode] as Amount) / flow) * DAYS_PER_YEAR);
+  }
+
+  const priorCode = `${balanceCode}:prior_year_end`;
+  const avgCheck = collect({
+    [balanceCode]: balanceEnd,
+    [priorCode]: balancePriorYearEnd,
+    [flowCode]: annualFlow,
+  } as Record<string, Input<Amount>>);
+  let average: Result<number>;
+  if (!("values" in avgCheck)) {
+    average = avgCheck;
+  } else {
+    const flow = denom(avgCheck.values[flowCode] as Amount);
+    if (flow === 0) {
+      average = zeroDenominator(flowCode);
+    } else {
+      const endVal = avgCheck.values[balanceCode] as Amount;
+      const priorVal = avgCheck.values[priorCode] as Amount;
+      const avgBalance =
+        typeof endVal === "bigint" && typeof priorVal === "bigint"
+          ? Number(endVal + priorVal) / 2
+          : (Number(endVal) + Number(priorVal)) / 2;
+      average = ok((avgBalance / flow) * DAYS_PER_YEAR);
+    }
+  }
+
+  return { period_end, average };
+}
+
+/**
+ * Alacak gün sayısı (DSO): trade receivables / TTM revenue × 365, on both period-end and average bases
+ * (decision 0014, #59). Flows are TTM (from `ttmFlow`), never multiplied inside this function.
+ */
+export function receivablesDays(
+  receivablesEnd: Input<Amount>,
+  receivablesPriorYearEnd: Input<Amount>,
+  ttmRevenue: Input<Amount>,
+): DayCount {
+  return dayCount("trade_receivables", receivablesEnd, receivablesPriorYearEnd, "revenue_ttm", ttmRevenue, false);
+}
+
+/**
+ * Stok gün sayısı (DIO): inventories / |TTM cost of sales| × 365, on both period-end and average bases
+ * (decision 0014, #59). Cost of sales is filed negative in KAP; its magnitude is used.
+ */
+export function inventoryDays(
+  inventoriesEnd: Input<Amount>,
+  inventoriesPriorYearEnd: Input<Amount>,
+  ttmCostOfSales: Input<Amount>,
+): DayCount {
+  return dayCount("inventories", inventoriesEnd, inventoriesPriorYearEnd, "cost_of_sales_ttm", ttmCostOfSales, true);
+}
+
+/**
+ * Borç gün sayısı (DPO): trade payables / |TTM cost of sales| × 365, on both period-end and average bases
+ * (decision 0014, #59). Cost of sales is filed negative in KAP; its magnitude is used.
+ */
+export function payablesDays(
+  payablesEnd: Input<Amount>,
+  payablesPriorYearEnd: Input<Amount>,
+  ttmCostOfSales: Input<Amount>,
+): DayCount {
+  return dayCount("trade_payables", payablesEnd, payablesPriorYearEnd, "cost_of_sales_ttm", ttmCostOfSales, true);
+}
+
+export interface WorkingCapitalDaysInputs {
+  trade_receivables?: Input<Amount>;
+  trade_receivables_prior_year_end?: Input<Amount>;
+  inventories?: Input<Amount>;
+  inventories_prior_year_end?: Input<Amount>;
+  trade_payables?: Input<Amount>;
+  trade_payables_prior_year_end?: Input<Amount>;
+  revenue_ttm?: Input<Amount>;
+  cost_of_sales_ttm?: Input<Amount>;
+}
+
+export interface WorkingCapitalDays {
+  receivables: DayCount;
+  inventory: DayCount;
+  payables: DayCount;
+  /** Cash conversion cycle: receivables + inventory − payables, on both bases. */
+  cash_conversion_cycle: DayCount;
+}
+
+function ccc(rec: Result<number>, inv: Result<number>, pay: Result<number>): Result<number> {
+  const c = collect({ receivables_days: rec, inventory_days: inv, payables_days: pay });
+  if (!("values" in c)) return c;
+  return ok(c.values.receivables_days + c.values.inventory_days - c.values.payables_days);
+}
+
+/**
+ * All working capital day counts (receivables, inventory, payables, and cash conversion cycle) on both period-end
+ * and average balance bases (decision 0014, #59).
+ */
+export function workingCapitalDays(inputs: WorkingCapitalDaysInputs = {}): WorkingCapitalDays {
+  const receivables = receivablesDays(
+    inputs.trade_receivables,
+    inputs.trade_receivables_prior_year_end,
+    inputs.revenue_ttm,
+  );
+  const inventory = inventoryDays(inputs.inventories, inputs.inventories_prior_year_end, inputs.cost_of_sales_ttm);
+  const payables = payablesDays(inputs.trade_payables, inputs.trade_payables_prior_year_end, inputs.cost_of_sales_ttm);
+  return {
+    receivables,
+    inventory,
+    payables,
+    cash_conversion_cycle: {
+      period_end: ccc(receivables.period_end, inventory.period_end, payables.period_end),
+      average: ccc(receivables.average, inventory.average, payables.average),
+    },
+  };
+}
