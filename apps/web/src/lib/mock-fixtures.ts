@@ -245,13 +245,15 @@ export const finding: Finding = {
   created_at: "2026-11-01T12:00:00Z",
 };
 
+const findingDefinition = { id: "gross_margin_change", version: "2026-11-01", url: "/methodology/gross_margin_change" };
+
 export const findingDetail: FindingDetail = {
   ...finding,
   thresholds: { min_revenue_try: "100000000", min_abs_change_bps: 1000 },
-  methodology_url: definition.url,
+  methodology_url: findingDefinition.url,
   calculation: {
     formula: "(gross_profit_q / revenue_q - gross_profit_q_prior / revenue_q_prior) * 10000",
-    definition,
+    definition: findingDefinition,
     steps: [
       ...currentMargin.steps,
       {
