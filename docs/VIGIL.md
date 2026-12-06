@@ -277,11 +277,13 @@ Dört mutabakatın dördü de tutuyor: varlık = kaynak; bilanço net kârı = g
 
 | Gün sayısı | Dönem sonu | Ortalama |
 |---|---:|---:|
-| Alacak | 197 | 218 |
-| Stok | 1.577 | 1.594 |
-| Borç | 95 | 119 |
+| Alacak | 221 | 245 |
+| Stok | 1.912 | 1.933 |
+| Borç | 116 | 144 |
 
-**Gözlem:** Cari oran 3,31 güçlü görünüyor, ama nakit oranı 0,03. 1.577 günlük stok süresi, standart oranların bu şirkette tek başına anlamsız olduğunu gösteriyor; sektör bağlamı gerekli.
+Gün sayıları son 12 ay (TTM) akışlarıyla hesaplanır (karar 0014): 6A 2026 + 2025 tam yıl (Haziran 2026 fiyatlarıyla, TÜFE 129,99 / 110,386963) − 6A 2025. Son 12 ay hasılat 2.772,4, satışların maliyeti 1.716,2 mn TL. 6 aylık akışı 2 ile çarpmak stok gün sayısını 1.576'ya düşürür: 2026'nın ilk yarısındaki satışların maliyeti (1.040,6) 2025'in ikinci yarısındakinden (675,6, Haziran 2026 fiyatlarıyla) yüksek olduğu için çarpma yıllık akışı abartır.
+
+**Gözlem:** Cari oran 3,31 güçlü görünüyor, ama nakit oranı 0,03. 1.912 günlük stok süresi, standart oranların bu şirkette tek başına anlamsız olduğunu gösteriyor; sektör bağlamı gerekli.
 
 ### Gelir tablosu
 

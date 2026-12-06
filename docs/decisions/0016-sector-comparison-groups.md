@@ -7,7 +7,7 @@
 
 ## Context
 
-A ratio cannot be read without context. KATMR's inventory days (1,577 in `docs/VIGIL.md` §7) mean little on their own; they only say something next to similar companies.
+A ratio cannot be read without context. KATMR's inventory days (1,912 in `docs/VIGIL.md` §7) mean little on their own; they only say something next to similar companies.
 
 KAP classifies listed companies into main sectors (e.g. `İMALAT`) and sub-sectors (e.g. `METAL EŞYA MAKİNE ELEKTRİKLİ CİHAZLAR VE ULAŞIM ARAÇLARI`) on its Sektörler page (`docs/kap.md`). In 2026/2, 439 general-template filings are eligible under [0017](0017-company-type-from-kap-sectors.md). By KAP sub-sector:
 
