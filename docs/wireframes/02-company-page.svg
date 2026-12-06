@@ -38,14 +38,12 @@
   <!-- Left: Statement Tabs & Table -->
   <rect x="32" y="278" width="660" height="476" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
   <!-- Tabs -->
-  <rect x="48" y="294" width="136" height="32" rx="5" fill="#1d4ed8"/>
-  <text x="64" y="314" font-size="12" font-weight="600" fill="#ffffff">Gelir Tablosu</text>
-  <rect x="192" y="294" width="96" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
-  <text x="214" y="314" font-size="12" fill="#334155">Bilanço</text>
+  <rect x="48" y="294" width="96" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="70" y="314" font-size="12" fill="#334155">Bilanço</text>
+  <rect x="152" y="294" width="136" height="32" rx="5" fill="#1d4ed8"/>
+  <text x="168" y="314" font-size="12" font-weight="600" fill="#ffffff">Gelir tablosu</text>
   <rect x="296" y="294" width="110" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
-  <text x="314" y="314" font-size="12" fill="#334155">Nakit Akışı</text>
-  <rect x="414" y="294" width="136" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
-  <text x="428" y="314" font-size="12" fill="#334155">Özkaynak Değişimi</text>
+  <text x="314" y="314" font-size="12" fill="#334155">Nakit akışı</text>
 
   <!-- Table header with period pills -->
   <rect x="48" y="340" width="628" height="46" fill="#f1f5f9" stroke="#cbd5e1"/>
@@ -65,7 +63,7 @@
 
   <text x="60" y="452" font-size="12" font-weight="700" fill="#0f172a">Ticari Faaliyetlerden Brüt Kâr</text>
   <text x="412" y="452" font-size="12" font-weight="700" fill="#1d4ed8">189.492.068</text>
-  <text x="572" y="452" font-size="12" font-weight="700" fill="#334155">431.204.812</text>
+  <text x="572" y="452" font-size="12" font-weight="700" fill="#334155">518.267.459</text>
   <line x1="48" y1="466" x2="676" y2="466" stroke="#e2e8f0"/>
 
   <!-- Sourced value popover sketch -->
@@ -81,7 +79,7 @@
   <text x="64" y="636" font-size="12" font-weight="700" fill="#334155">Boş hücre ve hesaplanamaz değer kuralları</text>
   <text x="64" y="658" font-size="12" fill="#475569">• Bildirilmemiş hücre "—" olarak gösterilir; asla 0 yazılmaz.</text>
   <text x="64" y="678" font-size="12" fill="#475569">• Her sayı tıklanabilir kaynak bileşenidir (SourcedValue).</text>
-  <text x="64" y="698" font-size="12" fill="#475569">• Seçili sekme ve dönem tercihi URL'de saklanır (?tab=...&amp;view=3m).</text>
+  <text x="64" y="698" font-size="12" fill="#475569">• Seçili sekme ve dönem tercihi URL'de saklanır (?tablo=gelir&amp;gosterim=3ay).</text>
 
   <!-- Right: Metrics panel including Not Computable state -->
   <rect x="708" y="278" width="380" height="476" rx="8" fill="#ffffff" stroke="#cbd5e1"/>

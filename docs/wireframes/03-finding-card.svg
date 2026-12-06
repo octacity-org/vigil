@@ -38,7 +38,7 @@
   <text x="52" y="310" font-size="12" font-family="monospace" fill="#0f172a">1. gross_profit_q        Brüt kâr, 3 aylık, 2026  =  189.492.068 TL  [kaynak]</text>
   <text x="52" y="332" font-size="12" font-family="monospace" fill="#0f172a">2. revenue_q             Hasılat, 3 aylık, 2026   =  879.599.263 TL  [kaynak]</text>
   <text x="52" y="354" font-size="12" font-family="monospace" fill="#1e40af">3. margin_q              Brüt marj, 2026 Ç2       =  gross_profit_q / revenue_q  =  0.215430</text>
-  <text x="52" y="376" font-size="12" font-family="monospace" fill="#0f172a">4. gross_profit_q_prior  Brüt kâr, 3 aylık, 2025  =  330.145.678 TL  [kaynak]</text>
+  <text x="52" y="376" font-size="12" font-family="monospace" fill="#0f172a">4. gross_profit_q_prior  Brüt kâr, 3 aylık, 2025  =  330.145.727 TL  [kaynak]</text>
   <text x="52" y="398" font-size="12" font-family="monospace" fill="#0f172a">5. revenue_q_prior       Hasılat, 3 aylık, 2025   =  694.991.758 TL  [kaynak]</text>
   <text x="52" y="420" font-size="12" font-family="monospace" fill="#1e40af">6. margin_q_prior        Brüt marj, 2025 Ç2       =  gross_profit_q_prior / revenue_q_prior  =  0.475035</text>
   <text x="52" y="444" font-size="12" font-weight="700" font-family="monospace" fill="#0f172a">7. change_bps            Değişim (baz puan)       =  (margin_q − margin_q_prior) × 10000  =  −2596 (−25,96 yp)</text>

@@ -17,7 +17,7 @@ Filters (rule, template, quarter, sort) live in the URL; includes neutral headli
 
 ## 2. Company Page (`/sirketler/[code]`)
 
-Company header with data quality badge and report selector, visually distinct 3-month vs. cumulative toggle, statement tabs with clickable `SourcedValue` popovers, and metrics panel showing explicit *Hesaplanamaz* states.
+Company header with data quality badge and report selector, visually distinct 3-month vs. cumulative toggle, statement tabs (*Bilanço*, *Gelir tablosu*, *Nakit akışı*) with clickable `SourcedValue` popovers, and metrics panel showing explicit *Hesaplanamaz* states. The selected tab and view are kept in the URL as `?tablo=bilanco|gelir|nakit&gosterim=3ay|kumulatif`.
 
 ![Company page wireframe](./02-company-page.svg)
 
@@ -32,3 +32,5 @@ Full verification view: factual headline, linked rule code and definition versio
 Shown when the local archive is empty: quarter checkboxes with estimated disk usage, free space indicator, live SSE download progress per quarter, and transition to `/bulgular`.
 
 ![First-run setup wireframe](./04-first-run.svg)
+
+Numbers taken from real filings (KATMR, AKENR and BIOEN 2026/2) match those filings, so a wireframe can also be read as a worked example.
