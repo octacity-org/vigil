@@ -331,8 +331,6 @@ export interface MonetaryAndFinance {
   finance_income: Result<bigint>;
   /** Net finance: `finance_income + finance_expenses` when both are available. */
   net_finance: Result<bigint>;
-  /** Combined pre-tax effect of monetary position and finance expenses: `net_monetary_position + finance_expenses`. */
-  combined: Result<bigint>;
 }
 
 /** Normalize a single `Input<bigint>` into a `Result<bigint>`, never turning missing into 0. */
@@ -344,7 +342,8 @@ function singleResult(code: string, input: Input<bigint>): Result<bigint> {
 
 /**
  * Net monetary position gain/loss reported side by side with finance expense (financial rule 8, #64).
- * Net monetary position is never stripped out; both lines and their exact `bigint` sum are exposed together.
+ * Net monetary position is never stripped out, and it is not added to finance expense either: the lines are shown side by
+ * side and read together.
  * Missing or unreported inputs stay `not_computable` / `not_reported` (#65), never 0.
  */
 export function monetaryPositionAndFinance(inputs: MonetaryAndFinanceInputs = {}): MonetaryAndFinance {
@@ -358,13 +357,7 @@ export function monetaryPositionAndFinance(inputs: MonetaryAndFinanceInputs = {}
       ? ok(netFinanceCheck.values.finance_income + netFinanceCheck.values.finance_expenses)
       : netFinanceCheck;
 
-  const combinedCheck = collect({ net_monetary_position_gain: net_monetary_position, finance_expenses });
-  const combined: Result<bigint> =
-    "values" in combinedCheck
-      ? ok(combinedCheck.values.net_monetary_position_gain + combinedCheck.values.finance_expenses)
-      : combinedCheck;
-
-  return { net_monetary_position, finance_expenses, finance_income, net_finance, combined };
+  return { net_monetary_position, finance_expenses, finance_income, net_finance };
 }
 
 export interface MonetaryAndFinancePeriod extends MonetaryAndFinance {
@@ -372,6 +365,12 @@ export interface MonetaryAndFinancePeriod extends MonetaryAndFinance {
   period_type: string | null;
   period_start: string | null;
   period_end: string | null;
+}
+
+/** Numeric position of a `col-order-class-N` column, so `col-order-class-10` sorts after `col-order-class-4`. */
+function columnOrder(column: string): number {
+  const n = /(\d+)$/.exec(column)?.[1];
+  return n === undefined ? Number.MAX_SAFE_INTEGER : Number(n);
 }
 
 /**
@@ -400,7 +399,7 @@ export function monetaryPositionAndFinanceFromFiling(filing: ParsedFiling): Mone
       });
     }
   }
-  const columns = [...byColumn.keys()].sort();
+  const columns = [...byColumn.keys()].sort((a, b) => columnOrder(a) - columnOrder(b) || a.localeCompare(b));
   return columns.map((column) => {
     const meta = byColumn.get(column) ?? { period_type: null, period_start: null, period_end: null };
     const read = (item: string): Result<bigint> => {

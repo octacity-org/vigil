@@ -1,187 +1,181 @@
 /**
- * Net monetary position reported side by side with finance expense (#64, financial rule 8).
- * Expected values include KATMR's worked example from docs/VIGIL.md (Q1/Q2 2026 monetary position swings,
- * 6M 2026 vs 6M 2025, and Q2 2025 unusual positive finance expense).
+ * Net monetary position shown side by side with finance expense (#64, #475, financial rule 8).
+ *
+ * Inputs are the visible cell values (decision 0005) of `KATMR_1651411_2026_2.xls`, read by hand, in TL.
+ * Income statement role 310003: row 50 Finansman Gelirleri, row 51 Finansman Giderleri, row 52 Net Parasal Pozisyon
+ * Kazançları (Kayıpları). Columns: col-4 = 6M 2026, col-5 = 6M 2025, col-6 = Q2 2026, col-7 = Q2 2025.
+ *
+ * Expected values do not come from the code under test. They are checked against `docs/VIGIL.md` §7:
+ * - net finance 6M 2026 = 13,490,505 − 202,392,391 = −188,901,886 (−188.9 mn TL);
+ * - net finance 6M 2025 = 89,047,410 − 257,355,327 = −168,307,917 (−168.3 mn TL);
+ * - net monetary position 6M 2026 = 60.0, 6M 2025 = 145.5, Q2 2026 = −260.2 mn TL;
+ * - Q1 2026 (derived) = 60,011,766 − (−260,187,220) = 320,198,986 (+320.2 mn TL);
+ * - Q2 2025 finance expense is filed positive, +13,477,621 (+13.5 mn TL).
  */
 import { describe, expect, test } from "bun:test";
 import { monetaryPositionAndFinance, monetaryPositionAndFinanceFromFiling } from "../src/metrics.ts";
 import { notReported, ok } from "../src/result.ts";
+import { pyRound } from "../src/text.ts";
 import { fact, filing } from "./helpers.ts";
 
+const KATMR = {
+  "col-order-class-4": {
+    period: ["YTD_CUMULATIVE", "2026-01-01", "2026-06-30"],
+    finance_income: 13_490_505n,
+    finance_expenses: -202_392_391n,
+    net_monetary_position: 60_011_766n,
+  },
+  "col-order-class-5": {
+    period: ["YTD_CUMULATIVE", "2025-01-01", "2025-06-30"],
+    finance_income: 89_047_410n,
+    finance_expenses: -257_355_327n,
+    net_monetary_position: 145_459_365n,
+  },
+  "col-order-class-6": {
+    period: ["Q_STANDALONE", "2026-04-01", "2026-06-30"],
+    finance_income: 4_977_550n,
+    finance_expenses: -70_813_416n,
+    net_monetary_position: -260_187_220n,
+  },
+  "col-order-class-7": {
+    period: ["Q_STANDALONE", "2025-04-01", "2025-06-30"],
+    finance_income: 17_270_411n,
+    finance_expenses: 13_477_621n,
+    net_monetary_position: -198_698_307n,
+  },
+} as const;
+type Column = keyof typeof KATMR;
+
+const mn = (v: bigint) => pyRound(Number(v) / 1e6, 1);
+
+const ROWS = [
+  [50, "Finansman Gelirleri", "finance_income"],
+  [51, "Finansman Giderleri", "finance_expenses"],
+  [52, "Net Parasal Pozisyon Kazançları (Kayıpları)", "net_monetary_position"],
+] as const;
+
+/** KATMR's income statement rows 50-52 as parsed facts, for the given columns. */
+function katmrFiling(columns: Column[], skip: (row: number, column: Column) => boolean = () => false) {
+  const facts = columns.flatMap((column) => {
+    const c = KATMR[column];
+    return ROWS.filter(([row]) => !skip(row, column)).map(([row, label, key]) =>
+      fact({
+        role_code: "310003",
+        statement_type: "INCOME_STATEMENT",
+        row_id: `general_role_310003-row-${row}`,
+        label_tr: label,
+        column_class: column,
+        period_type: c.period[0],
+        period_start: c.period[1],
+        period_end: c.period[2],
+        raw_value: c[key],
+        normalized_value_tl: c[key],
+      }),
+    );
+  });
+  return filing({ role_codes: ["310003"], facts });
+}
+
 describe("monetaryPositionAndFinance", () => {
-  test("reports net monetary position and finance expense side by side with exact bigint sum", () => {
-    // KATMR Q1 2026 (+320.2 mn TL) and Q2 2026 (-260.2 mn TL) swing from docs/VIGIL.md
-    const q1 = monetaryPositionAndFinance({
-      net_monetary_position: 320_200_000n,
-      finance_expenses: -100_000_000n,
-      finance_income: 12_500_000n,
-    });
-    expect(q1.net_monetary_position).toEqual(ok(320_200_000n));
-    expect(q1.finance_expenses).toEqual(ok(-100_000_000n));
-    expect(q1.finance_income).toEqual(ok(12_500_000n));
-    expect(q1.net_finance).toEqual(ok(-87_500_000n));
-    expect(q1.combined).toEqual(ok(220_200_000n));
-
-    const q2 = monetaryPositionAndFinance({
-      net_monetary_position: -260_200_000n,
-      finance_expenses: -101_400_000n,
-    });
-    expect(q2.net_monetary_position).toEqual(ok(-260_200_000n));
-    expect(q2.finance_expenses).toEqual(ok(-101_400_000n));
-    expect(q2.finance_income.status).toBe("not_computable");
-    expect(q2.net_finance.status).toBe("not_computable");
-    expect(q2.combined).toEqual(ok(-361_600_000n));
+  test("KATMR 6M 2026: both lines as filed, and net finance −188.9 mn TL as in docs/VIGIL.md", () => {
+    const c = KATMR["col-order-class-4"];
+    const r = monetaryPositionAndFinance(c);
+    expect(r.net_monetary_position).toEqual(ok(60_011_766n));
+    expect(r.finance_expenses).toEqual(ok(-202_392_391n));
+    expect(r.finance_income).toEqual(ok(13_490_505n));
+    expect(r.net_finance).toEqual(ok(-188_901_886n));
+    expect(mn(-188_901_886n)).toBe(-188.9);
+    expect(mn(60_011_766n)).toBe(60.0);
   });
 
-  test("preserves unusual positive finance expense as filed (KATMR Q2 2025 +13.5 mn TL)", () => {
-    const q2Prior = monetaryPositionAndFinance({
-      net_monetary_position: 145_500_000n,
-      finance_expenses: 13_500_000n,
-    });
-    expect(q2Prior.finance_expenses).toEqual(ok(13_500_000n));
-    expect(q2Prior.combined).toEqual(ok(159_000_000n));
+  test("KATMR 6M 2025: net finance −168.3 and net monetary position 145.5 mn TL", () => {
+    const r = monetaryPositionAndFinance(KATMR["col-order-class-5"]);
+    expect(r.net_finance).toEqual(ok(-168_307_917n));
+    expect(mn(-168_307_917n)).toBe(-168.3);
+    expect(mn(145_459_365n)).toBe(145.5);
   });
 
-  test("missing or unreported inputs stay not_computable / not_reported, never 0", () => {
-    const missingMonetary = monetaryPositionAndFinance({
-      net_monetary_position: notReported(),
-      finance_expenses: -188_900_000n,
-    });
-    expect(missingMonetary.net_monetary_position.status).toBe("not_reported");
-    expect(missingMonetary.finance_expenses).toEqual(ok(-188_900_000n));
-    expect(missingMonetary.combined.status).toBe("not_computable");
-    if (missingMonetary.combined.status === "not_computable") {
-      expect(missingMonetary.combined.reason.needs).toContain("net_monetary_position_gain");
-    }
+  test("does not add net monetary position to finance expense", () => {
+    const r = monetaryPositionAndFinance(KATMR["col-order-class-6"]);
+    expect(Object.keys(r).sort()).toEqual([
+      "finance_expenses",
+      "finance_income",
+      "net_finance",
+      "net_monetary_position",
+    ]);
+  });
 
-    const missingFinance = monetaryPositionAndFinance({
-      net_monetary_position: 60_000_000n,
-    });
-    expect(missingFinance.net_monetary_position).toEqual(ok(60_000_000n));
-    expect(missingFinance.finance_expenses.status).toBe("not_computable");
-    expect(missingFinance.combined.status).toBe("not_computable");
-    if (missingFinance.combined.status === "not_computable") {
-      expect(missingFinance.combined.reason.needs).toContain("finance_expenses");
+  test("keeps the KATMR Q2 2025 finance expense positive, as filed (+13.5 mn TL)", () => {
+    const r = monetaryPositionAndFinance(KATMR["col-order-class-7"]);
+    expect(r.finance_expenses).toEqual(ok(13_477_621n));
+    expect(mn(13_477_621n)).toBe(13.5);
+    expect(r.net_finance).toEqual(ok(30_748_032n));
+  });
+
+  test("a missing line stays not reported or not computable, never 0", () => {
+    const c = KATMR["col-order-class-6"];
+    const noIncome = monetaryPositionAndFinance({ ...c, finance_income: notReported() });
+    expect(noIncome.finance_income.status).toBe("not_reported");
+    expect(noIncome.finance_expenses).toEqual(ok(-70_813_416n));
+    expect(noIncome.net_finance).toMatchObject({ status: "not_computable", reason: { needs: ["finance_income"] } });
+
+    const noMonetary = monetaryPositionAndFinance({ finance_expenses: c.finance_expenses });
+    expect(noMonetary.net_monetary_position.status).toBe("not_computable");
+    expect(noMonetary.finance_income.status).toBe("not_computable");
+    expect(noMonetary.net_finance.status).toBe("not_computable");
+    if (noMonetary.net_finance.status === "not_computable") {
+      expect(noMonetary.net_finance.reason.needs).toContain("finance_income");
     }
   });
 });
 
 describe("monetaryPositionAndFinanceFromFiling", () => {
-  test("extracts both lines for every period column in the income statement via row maps", () => {
-    const row = (
-      rowNum: number,
-      label: string,
-      col: string,
-      periodType: "YTD_CUMULATIVE" | "Q_STANDALONE",
-      start: string,
-      end: string,
-      value: bigint,
-    ) =>
-      fact({
-        role_code: "310003",
-        statement_type: "INCOME_STATEMENT",
-        row_id: `general_role_310003-row-${rowNum}`,
-        label_tr: label,
-        column_class: col,
-        period_type: periodType,
-        period_start: start,
-        period_end: end,
-        raw_value: value,
-        normalized_value_tl: value,
-      });
-
-    const f = filing({
-      role_codes: ["310003"],
-      facts: [
-        // 6M 2026 (col-4)
-        row(50, "Finansman Gelirleri", "col-order-class-4", "YTD_CUMULATIVE", "2026-01-01", "2026-06-30", 20_000_000n),
-        row(
-          51,
-          "Finansman Giderleri",
-          "col-order-class-4",
-          "YTD_CUMULATIVE",
-          "2026-01-01",
-          "2026-06-30",
-          -208_900_000n,
-        ),
-        row(
-          52,
-          "Net Parasal Pozisyon Kazançları (Kayıpları)",
-          "col-order-class-4",
-          "YTD_CUMULATIVE",
-          "2026-01-01",
-          "2026-06-30",
-          60_000_000n,
-        ),
-        // 6M 2025 (col-5)
-        row(50, "Finansman Gelirleri", "col-order-class-5", "YTD_CUMULATIVE", "2025-01-01", "2025-06-30", 15_000_000n),
-        row(
-          51,
-          "Finansman Giderleri",
-          "col-order-class-5",
-          "YTD_CUMULATIVE",
-          "2025-01-01",
-          "2025-06-30",
-          -183_300_000n,
-        ),
-        row(
-          52,
-          "Net Parasal Pozisyon Kazançları (Kayıpları)",
-          "col-order-class-5",
-          "YTD_CUMULATIVE",
-          "2025-01-01",
-          "2025-06-30",
-          145_500_000n,
-        ),
-        // 3M Q2 2026 (col-6) — finance_income omitted to verify not_reported handling
-        row(51, "Finansman Giderleri", "col-order-class-6", "Q_STANDALONE", "2026-04-01", "2026-06-30", -110_000_000n),
-        row(
-          52,
-          "Net Parasal Pozisyon Kazançları (Kayıpları)",
-          "col-order-class-6",
-          "Q_STANDALONE",
-          "2026-04-01",
-          "2026-06-30",
-          -260_200_000n,
-        ),
-        // 3M Q2 2025 (col-7) — unusual positive finance expense
-        row(51, "Finansman Giderleri", "col-order-class-7", "Q_STANDALONE", "2025-04-01", "2025-06-30", 13_500_000n),
-        row(
-          52,
-          "Net Parasal Pozisyon Kazançları (Kayıpları)",
-          "col-order-class-7",
-          "Q_STANDALONE",
-          "2025-04-01",
-          "2025-06-30",
-          80_000_000n,
-        ),
-      ],
-    });
-
-    const periods = monetaryPositionAndFinanceFromFiling(f);
+  test("reads both lines for every income statement column of KATMR 2026/2 through the row maps", () => {
+    const periods = monetaryPositionAndFinanceFromFiling(katmrFiling(Object.keys(KATMR) as Column[]));
     expect(periods.map((p) => p.column)).toEqual([
       "col-order-class-4",
       "col-order-class-5",
       "col-order-class-6",
       "col-order-class-7",
     ]);
+    for (const p of periods) {
+      const c = KATMR[p.column as Column];
+      expect([p.period_type, p.period_start, p.period_end]).toEqual([...c.period]);
+      expect(p.net_monetary_position).toEqual(ok(c.net_monetary_position));
+      expect(p.finance_expenses).toEqual(ok(c.finance_expenses));
+      expect(p.finance_income).toEqual(ok(c.finance_income));
+    }
+  });
 
-    expect(periods[0]?.net_monetary_position).toEqual(ok(60_000_000n));
-    expect(periods[0]?.finance_expenses).toEqual(ok(-208_900_000n));
-    expect(periods[0]?.net_finance).toEqual(ok(-188_900_000n));
-    expect(periods[0]?.combined).toEqual(ok(-148_900_000n));
+  test("Q1 2026 net monetary position, derived as 6M − Q2, is +320.2 mn TL as in docs/VIGIL.md", () => {
+    const periods = monetaryPositionAndFinanceFromFiling(katmrFiling(["col-order-class-4", "col-order-class-6"]));
+    const [ytd, q2] = periods.map((p) => p.net_monetary_position);
+    if (ytd?.status !== "ok" || q2?.status !== "ok") throw new Error("expected both values");
+    expect(ytd.value - q2.value).toBe(320_198_986n);
+    expect(mn(ytd.value - q2.value)).toBe(320.2);
+  });
 
-    expect(periods[1]?.net_monetary_position).toEqual(ok(145_500_000n));
-    expect(periods[1]?.net_finance).toEqual(ok(-168_300_000n));
+  test("an empty cell is not reported in that column only", () => {
+    const periods = monetaryPositionAndFinanceFromFiling(
+      katmrFiling(
+        ["col-order-class-4", "col-order-class-6"],
+        (row, column) => row === 50 && column === "col-order-class-6",
+      ),
+    );
+    expect(periods[0]?.finance_income).toEqual(ok(13_490_505n));
+    expect(periods[1]?.finance_income.status).toBe("not_reported");
+    expect(periods[1]?.net_finance).toMatchObject({ status: "not_computable", reason: { needs: ["finance_income"] } });
+    expect(periods[1]?.net_monetary_position).toEqual(ok(-260_187_220n));
+  });
 
-    expect(periods[2]?.period_type).toBe("Q_STANDALONE");
-    expect(periods[2]?.net_monetary_position).toEqual(ok(-260_200_000n));
-    expect(periods[2]?.finance_expenses).toEqual(ok(-110_000_000n));
-    expect(periods[2]?.finance_income.status).toBe("not_reported");
-    expect(periods[2]?.combined).toEqual(ok(-370_200_000n));
-
-    expect(periods[3]?.finance_expenses).toEqual(ok(13_500_000n));
-    expect(periods[3]?.combined).toEqual(ok(93_500_000n));
+  test("columns are in numeric order, so col-order-class-10 comes after col-order-class-4", () => {
+    // Column 10 is synthetic: it only checks the ordering and carries no KATMR value.
+    const f = katmrFiling(["col-order-class-4"]);
+    f.facts.push({ ...(f.facts[0] as (typeof f.facts)[number]), column_class: "col-order-class-10" });
+    expect(monetaryPositionAndFinanceFromFiling(f).map((p) => p.column)).toEqual([
+      "col-order-class-4",
+      "col-order-class-10",
+    ]);
   });
 
   test("returns an empty list when the filing has no income statement", () => {
