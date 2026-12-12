@@ -10,7 +10,8 @@ export default defineConfig({
   testMatch: /.*\.e2e\.ts/,
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  // No retries: a retry hid a server error for a week (#483). A failing run keeps its traces as a CI artifact.
+  retries: 0,
   reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: webUrl,

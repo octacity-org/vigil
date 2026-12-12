@@ -39,7 +39,7 @@ jobs:
       - name: Install Playwright Chromium
         run: bun x --cwd apps/web playwright install --with-deps chromium
       - name: Run Playwright E2E tests
-        run: bun run test:e2e -- --repeat-each=10 --retries=0
+        run: bun run test:e2e
       # Error context, screenshots and traces of a failed run (#483).
       - name: Keep the Playwright results of a failed run
         if: failure()
