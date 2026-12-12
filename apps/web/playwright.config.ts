@@ -14,7 +14,8 @@ export default defineConfig({
   reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: webUrl,
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [
     {
@@ -26,6 +27,7 @@ export default defineConfig({
     {
       command: "bun e2e/fixture-server.ts",
       url: `${apiUrl}/v1/health`,
+      stdout: "pipe",
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
       env: {
@@ -33,14 +35,19 @@ export default defineConfig({
       },
     },
     {
+      // In CI, the production build as the Docker image runs it (`output: "standalone"`; `next start` does not support
+      // it). Locally, the dev server.
       command: process.env.CI
-        ? `bun x next start --hostname 127.0.0.1 --port ${webPort}`
+        ? "bun .next/standalone/apps/web/server.js"
         : `bun x next dev --hostname 127.0.0.1 --port ${webPort}`,
       url: `${webUrl}/bulgular`,
+      stdout: "pipe",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: {
         NEXT_TELEMETRY_DISABLED: "1",
+        HOSTNAME: "127.0.0.1",
+        PORT: String(webPort),
         NEXT_PUBLIC_VIGIL_MOCK_API: "0",
         VIGIL_API_URL: apiUrl,
       },
