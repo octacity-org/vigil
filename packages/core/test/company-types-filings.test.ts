@@ -20,6 +20,7 @@ import {
   defaultRowMaps,
   isRealSectorFiling,
   loadCompanyTypes,
+  type ParsedFiling,
   parseKapXls,
   resolveRows,
 } from "../src/index.ts";
@@ -72,11 +73,22 @@ for (const f of FILINGS) {
   const path = rawFile("2026_2", name);
 
   describe.skipIf(path === null)(`${name} supports the real_sector entry`, () => {
-    const filing = parseKapXls(readFileSync(path as string), name);
-    const rows = resolveRows(filing, defaultRowMaps());
-    const cell = (item: string) => canonicalFact(filing, rows, item, "col-order-class-4", [f.role]);
+    // Read inside the tests: the describe body runs even when the block is skipped, and the file may be missing.
+    let parsed: { filing: ParsedFiling; rows: ReturnType<typeof resolveRows> } | undefined;
+    const load = () => {
+      if (parsed === undefined) {
+        const filing = parseKapXls(readFileSync(path as string), name);
+        parsed = { filing, rows: resolveRows(filing, defaultRowMaps()) };
+      }
+      return parsed;
+    };
+    const cell = (item: string) => {
+      const { filing, rows } = load();
+      return canonicalFact(filing, rows, item, "col-order-class-4", [f.role]);
+    };
 
     test("is a general-template filing", () => {
+      const { filing } = load();
       expect(filing.template_family).toBe("general");
       expect(filing.role_codes).toContain(f.role);
     });
@@ -98,10 +110,9 @@ for (const f of FILINGS) {
     test("passes the real-sector check with its company-types entry", () => {
       const e = entryOf(f.ticker);
       expect(e).toBeDefined();
-      expect(isRealSectorFiling(filing, CONFIG, { source: "company_types", type: e?.type ?? "financial" })).toEqual([
-        true,
-        "real_sector",
-      ]);
+      expect(
+        isRealSectorFiling(load().filing, CONFIG, { source: "company_types", type: e?.type ?? "financial" }),
+      ).toEqual([true, "real_sector"]);
     });
   });
 }
