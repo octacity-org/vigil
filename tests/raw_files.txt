@@ -26,3 +26,6 @@
 2026_2/CMSAN_1664840_2026_2.xls
 2026_2/MILKS_1683354_2026_2.xls
 2026_2/TARFN_1652722_2026_2.xls
+
+# packages/core/test/trmen-known-error.test.ts (#370)
+2026_3/TRMEN-TVM_1695410_2026_3.xls
