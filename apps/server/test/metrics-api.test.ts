@@ -46,6 +46,11 @@ const FIRST: FixtureFiling = {
         { row: 31, label: "BRÜT KAR (ZARAR)", values: { 4: 250 } },
       ],
     },
+    {
+      role: "520003",
+      headers: H1,
+      rows: [{ row: 2, label: "İşletme nakit akışı", values: { 4: 20_000 } }],
+    },
   ],
 };
 
@@ -78,6 +83,11 @@ const Q1: FixtureFiling = {
         { row: 55, label: "TOPLAM DÖNEN VARLIKLAR", values: { 4: 300 } },
         { row: 191, label: "TOPLAM KISA VADELİ YÜKÜMLÜLÜKLER", values: { 4: 300 } },
       ],
+    },
+    {
+      role: "520003",
+      headers: ["Cari Dönem <br>01.01.2026 - 31.03.2026", "Önceki Dönem <br>01.01.2025 - 31.03.2025"],
+      rows: [{ row: 2, label: "İşletme nakit akışı", values: { 4: 12_147 } }],
     },
   ],
 };
@@ -130,6 +140,36 @@ describe("choosing the report", () => {
 });
 
 describe("values", () => {
+  test("only quarterly metrics carry derived, and CFO references each filing's own cell", async () => {
+    const first = await metrics("/v1/companies/TSTMT/metrics?period=2026-1");
+    expect(metric(first, "cfo", "three_month")).toMatchObject({
+      label: "İşletme nakit akışı",
+      value: { status: "ok", value: "12147000", period: { derived: false } },
+    });
+    const second = await metrics("/v1/companies/TSTMT/metrics?version=first");
+    for (const m of second.metrics) {
+      if (m.value.period?.type === "three_month") expect(typeof m.value.period.derived).toBe("boolean");
+      else expect(m.value.period).not.toHaveProperty("derived");
+    }
+    // In thousand TL, 20,000 − 12,147 × 129.99 / 121.47 = 7,001.
+    const cash = metric(second, "cfo", "three_month").value;
+    expect(cash).toMatchObject({
+      status: "ok",
+      unit: "TRY",
+      value: "7001000",
+      period: { start: "2026-04-01", end: "2026-06-30", derived: true },
+    });
+    if (cash.status !== "ok" || !cash.calculation) throw new Error("expected a CFO calculation");
+    expect(cash.calculation.formula).toContain("derived_with_cpi");
+    const sources = cash.calculation.steps.flatMap((s) =>
+      "value" in s && s.value.status === "ok" && s.value.source ? [s.value.source] : [],
+    );
+    expect(sources).toEqual([
+      expect.objectContaining({ document_id: "9000050", row: "general_role_520003-row-2", shown_value: "20.000" }),
+      expect.objectContaining({ document_id: "9000049", row: "general_role_520003-row-2", shown_value: "12.147" }),
+    ]);
+  });
+
   test("ratios of the first filing", async () => {
     const r = await metrics("/v1/companies/TSTMT/metrics?version=first");
     expect(["current_ratio", "quick_ratio", "cash_ratio"].map((id) => shownOf(metric(r, id)))).toEqual([
