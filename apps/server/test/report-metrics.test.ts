@@ -367,8 +367,271 @@ describe("net debt (decision 0012)", () => {
   });
 });
 
+describe("three-month flows", () => {
+  const cpi = parseCpiCsv(
+    [
+      "month,index,base,source,series_code,retrieved_at",
+      ...["2025-09,80", "2025-12,100", "2026-03,100", "2026-06,110", "2026-09,121", "2026-12,133.1"].map(
+        (v) => `${v},2025=100,test,TEST,2026-12-31T00:00:00Z`,
+      ),
+    ].join("\n"),
+  );
+
+  function filing(quarter: 1 | 2 | 3 | 4, year = 2026): FixtureFiling {
+    const end = ["31.03", "30.06", "30.09", "31.12"][quarter - 1];
+    const headers = [
+      `Cari Dönem <br>01.01.${year} - ${end}.${year}`,
+      `Önceki Dönem <br>01.01.${year - 1} - ${end}.${year - 1}`,
+    ];
+    const incomeHeaders = [...headers];
+    if (quarter === 2 || quarter === 3) {
+      const start = quarter === 2 ? "01.04" : "01.07";
+      incomeHeaders.push(
+        `Cari Dönem 3 Aylık <br>${start}.${year} - ${end}.${year}`,
+        `Önceki Dönem 3 Aylık <br>${start}.${year - 1} - ${end}.${year - 1}`,
+      );
+    }
+    const gross = year === 2025 && quarter === 4 ? 1175 : 300 * quarter;
+    return {
+      ...q2(),
+      year,
+      quarter,
+      disclosureId: year * 100 + quarter,
+      tables: [
+        {
+          role: "310003",
+          headers: incomeHeaders,
+          rows: [
+            { row: 3, label: "Hasılat", values: { 4: 1000 * quarter, 5: 7000, 6: 400, 7: 500 } },
+            { row: 31, label: "Brüt kâr", values: { 4: gross, 5: 3500, 6: 100, 7: 200 } },
+            { row: 32, label: "Genel yönetim giderleri", values: { 4: -50 * quarter, 6: -10 } },
+            { row: 33, label: "Pazarlama giderleri", values: { 4: -30 * quarter, 6: -6 } },
+            { row: 34, label: "Araştırma ve geliştirme giderleri", values: { 4: -20 * quarter, 6: -4 } },
+            { row: 38, label: "Esas faaliyet kârı", values: { 4: 210 * quarter, 6: 90 } },
+          ],
+        },
+        {
+          role: "520003",
+          headers,
+          rows: [
+            { row: 2, label: "İşletme nakit akışı", values: { 4: 80 * quarter } },
+            { row: 7, label: "Amortisman ve itfa payları", values: { 4: 40 * quarter } },
+          ],
+        },
+      ],
+    };
+  }
+
+  test("Q1 is reported, Q2 and Q3 use reported income with derived D&A, Q4 derives every component", async () => {
+    await load(filing(1), filing(2), filing(3), filing(4));
+    for (const [id, a, b, cash, start] of [
+      // Q1: 300 − 50 − 30 − 20 + 40 = 240, 210 + 40 = 250, CFO 80.
+      [202601, "240", "250", "80", "2026-01-01"],
+      // Q2: D&A 80 − 44 = 36, A 100 − 10 − 6 − 4 + 36, B 90 + 36, CFO 160 − 88.
+      [202602, "116", "126", "72", "2026-04-01"],
+      // Q3: D&A 120 − 88 = 32, A 80 + 32, B 90 + 32, CFO 240 − 176.
+      [202603, "112", "122", "64", "2026-07-01"],
+      // Q4: A 210 − 35 − 21 − 14 + 28, B 147 + 28, CFO 320 − 264.
+      [202604, "168", "175", "56", "2026-10-01"],
+    ] as const) {
+      await refreshMetrics(db, id, { cpi });
+      for (const [code, value] of [
+        ["ebitda_a", a],
+        ["ebitda_b", b],
+        ["cfo", cash],
+      ] as const) {
+        const m = await metric(id, code, "three_month");
+        expect(m).toMatchObject({ status: "ok", value, derived: id !== 202601, period_start: start, unit: "TRY" });
+        expect(String(m?.formula)).toContain(id === 202601 ? "reported" : "derived_with_cpi");
+      }
+    }
+    for (const [id, end] of [
+      [202602, "06-30"],
+      [202603, "09-30"],
+    ] as const) {
+      // 100 / 400 and 200 / 500 come from the standalone columns despite the available earlier reports.
+      expect(await metric(id, "gross_margin", "three_month", `2026-${end}`)).toMatchObject({
+        value: "0.25",
+        derived: false,
+      });
+      expect(await metric(id, "gross_margin_change", "three_month")).toMatchObject({ value: "-1500", derived: false });
+    }
+    const inputs = (await metric(202603, "ebitda_a", "three_month"))?.inputs as Record<string, unknown>[];
+    expect(
+      inputs
+        .filter((i) => i.source_disclosure_id !== null)
+        .map((i) => [i.input_code, i.source_disclosure_id, i.source_column_class]),
+    ).toEqual([
+      ["gross_profit:three_month", 202603n, "col-order-class-6"],
+      ["g_and_a:three_month", 202603n, "col-order-class-6"],
+      ["selling_expenses:three_month", 202603n, "col-order-class-6"],
+      ["r_and_d:three_month", 202603n, "col-order-class-6"],
+      ["d_and_a", 202603n, "col-order-class-4"],
+      ["d_and_a:previous_year_to_date", 202602n, "col-order-class-4"],
+    ]);
+  });
+
+  test("Q4 keeps the two missing Q3 reports distinct and uses only its own full year for TTM", async () => {
+    await load(filing(4, 2025), filing(4));
+    await refreshMetrics(db, 202604, { cpi });
+    expect(await metric(202604, "gross_margin_change", "three_month")).toMatchObject({
+      status: "not_computable",
+      needs: [
+        "gross_profit:previous_year_to_date",
+        "revenue:previous_year_to_date",
+        "gross_profit:previous_year_to_date:prior_year",
+        "revenue:previous_year_to_date:prior_year",
+      ],
+    });
+    const ttm = await metric(202604, "ebitda_a_ttm", "ttm");
+    expect(ttm).toMatchObject({ value: "960", formula: "ebitda_a (the report covers a full year)" });
+    expect(ttm?.inputs).toContainEqual(
+      expect.objectContaining({ input_code: "ebitda_a:prior_full_year", status: "not_reported", value: null }),
+    );
+  });
+
+  test("late Q3 and prior-year filings refresh Q4 using each year's own prices and cells", async () => {
+    await load(filing(4));
+    await refreshMetrics(db, 202604, { cpi });
+    const margin = (year: number) => metric(202604, "gross_margin", "three_month", `${year}-12-31`);
+    expect(await margin(2026)).toMatchObject({
+      status: "not_computable",
+      value: null,
+      derived: false,
+      reason_message: expect.stringContaining("2026-09-30"),
+      needs: ["gross_profit:previous_year_to_date", "revenue:previous_year_to_date"],
+    });
+    expect(await margin(2025)).toMatchObject({
+      status: "not_computable",
+      reason_message: expect.stringContaining("2025-12-31"),
+      needs: ["gross_profit:prior_year", "revenue:prior_year"],
+    });
+    for (const code of ["ebitda_a", "ebitda_b", "cfo", "gross_margin_change"]) {
+      expect(await metric(202604, code, "three_month")).toMatchObject({
+        status: "not_computable",
+        derived: false,
+        value: null,
+        reason_message: expect.stringContaining("2026-09-30"),
+      });
+    }
+    await load(filing(3));
+    expect(await refreshMetrics(db, 202603, { cpi })).toEqual([202603, 202604]);
+    // (1200 − 900 × 1.1) / (4000 − 3000 × 1.1) = 210 / 700.
+    expect(await margin(2026)).toMatchObject({
+      value: "0.3",
+      derived: true,
+      formula: expect.stringContaining("11/10"),
+    });
+    expect(await metric(202604, "cfo", "three_month")).toMatchObject({ value: "56", derived: true });
+    await load(filing(4, 2025));
+    expect(await refreshMetrics(db, 202504, { cpi })).toEqual([202504, 202603, 202604]);
+    expect(await margin(2025)).toMatchObject({
+      status: "not_computable",
+      reason_message: expect.stringContaining("2025-09-30"),
+      needs: ["gross_profit:previous_year_to_date:prior_year", "revenue:previous_year_to_date:prior_year"],
+    });
+    await load(filing(3, 2025));
+    expect(await refreshMetrics(db, 202503, { cpi })).toEqual([202503, 202504, 202604]);
+    // (1175 − 900 × 1.25) / (4000 − 3000 × 1.25) = 50 / 250. The 2026 comparative is 3500 / 7000.
+    expect(await margin(2025)).toMatchObject({ value: "0.2", derived: true, formula: expect.stringContaining("5/4") });
+    const change = await metric(202604, "gross_margin_change", "three_month");
+    expect(change).toMatchObject({ value: "1000", unit: "bps", derived: true }); // (0.3 − 0.2) × 10,000
+    const inputs = change?.inputs as Record<string, unknown>[];
+    const facts = inputs.filter((i) => i.source_disclosure_id !== null);
+    expect(facts.map((i) => i.source_disclosure_id)).toEqual([
+      202604n,
+      202603n,
+      202604n,
+      202603n,
+      202504n,
+      202503n,
+      202504n,
+      202503n,
+    ]);
+    expect(facts.every((i) => i.source_column_class === "col-order-class-4")).toBe(true);
+    expect(inputs.filter((i) => String(i.input_code).startsWith("cpi_factor")).map((i) => i.value)).toEqual([
+      "11",
+      "10",
+      "5",
+      "4",
+    ]);
+  });
+
+  test("an absent Q2 column allows derivation, but an empty reported cell stays missing", async () => {
+    const first = filing(1);
+    const second = filing(2);
+    const income = second.tables[0] as FixtureTable;
+    income.headers = income.headers.slice(0, 2);
+    await load(first, second);
+    // (600 − 330) / (2000 − 1100) = 0.3, A = 270 − 45 − 27 − 18 + 36 = 216.
+    expect(await refreshMetrics(db, 202601, { cpi })).toEqual([202601, 202602]);
+    expect(await metric(202602, "gross_margin", "three_month", "2026-06-30")).toMatchObject({
+      value: "0.3",
+      derived: true,
+    });
+    expect(await metric(202602, "ebitda_a", "three_month")).toMatchObject({ value: "216", derived: true });
+
+    const third = filing(3);
+    const gross = (third.tables[0] as FixtureTable).rows.find((r) => r.row === 31);
+    if (!gross) throw new Error("expected gross profit");
+    delete gross.values[6];
+    await load(third);
+    expect(await refreshMetrics(db, 202602, { cpi })).toEqual([202602, 202603]);
+    expect(await metric(202603, "gross_margin", "three_month", "2026-09-30")).toMatchObject({
+      status: "not_computable",
+      value: null,
+      derived: false,
+      needs: ["gross_profit:three_month"],
+    });
+  });
+
+  test("the latest Q1 correction is used even if it leaves a cash flow row empty", async () => {
+    const correction = filing(1);
+    correction.disclosureId = 202610;
+    correction.published = "18.08.2026 12:00:00";
+    const cashFlow = correction.tables[1] as FixtureTable;
+    cashFlow.rows = [{ row: 2, label: "İşletme nakit akışı", values: { 4: -85 } }];
+    const solo = {
+      ...filing(1),
+      disclosureId: 202611,
+      consolidation: "Konsolide Olmayan" as const,
+      published: "19.08.2026 12:00:00",
+    };
+    await load(filing(1), filing(2), correction, solo);
+    expect(await refreshMetrics(db, correction.disclosureId, { cpi })).toEqual([202610, 202602]);
+    // −85 × 11/10 = −93.5 rounds to −94, so CFO is 160 − (−94) = 254.
+    expect(await metric(202602, "cfo", "three_month")).toMatchObject({ value: "254", derived: true });
+    for (const code of ["ebitda_a", "ebitda_b"]) {
+      expect(await metric(202602, code, "three_month")).toMatchObject({
+        status: "not_computable",
+        derived: false,
+        needs: ["d_and_a:previous_year_to_date"],
+        reason_message: expect.stringContaining("raporunda gerekli değer yok"),
+      });
+    }
+  });
+
+  test("missing CPI does not affect reported margins or produce an estimated cash flow", async () => {
+    await load(filing(1), filing(2));
+    expect(await refreshMetrics(db, 202601, { cpi: CPI })).toEqual([202601, 202602]);
+    expect(await metric(202602, "gross_margin", "three_month", "2026-06-30")).toMatchObject({
+      value: "0.25",
+      derived: false,
+    });
+    for (const code of ["ebitda_a", "ebitda_b", "cfo"]) {
+      expect(await metric(202602, code, "three_month")).toMatchObject({
+        status: "not_computable",
+        value: null,
+        derived: false,
+        needs: ["cpi:2026-03"],
+        reason_message: expect.stringContaining("TÜFE"),
+      });
+    }
+  });
+});
+
 describe("affected periods", () => {
-  test("loading a year-end report recomputes the next year's quarters 1 to 3 of the same company and consolidation", async () => {
+  test("a year-end report refreshes interim TTM only for the same company and consolidation", async () => {
     const solo = q2({ disclosureId: 9_100_003, consolidation: "Konsolide Olmayan" });
     const other = q2({ disclosureId: 9_100_004, ticker: "TSTOT" });
     await load(q2(), solo, other, fy2025());
@@ -378,7 +641,7 @@ describe("affected periods", () => {
     expect(await readMetrics(db, 9_100_004)).toEqual([]);
   });
 
-  test("a quarter report does not recompute others", async () => {
+  test("a Q2 report does not recompute the previous year end", async () => {
     await load(fy2025(), q2());
     expect(await refreshMetrics(db, 9_100_002, { cpi: CPI })).toEqual([9_100_002]);
   });

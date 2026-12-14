@@ -34,6 +34,8 @@ export interface MetricInputValue {
 export interface MetricValue {
   metric_code: string;
   period_type: PeriodType;
+  /** True when a three-month metric uses a flow derived from cumulative amounts. Defaults to false. */
+  derived?: boolean;
   /** `YYYY-MM-DD`; null for a point in time. */
   period_start: string | null;
   period_end: string;
@@ -81,8 +83,11 @@ export async function writeMetrics(
     for (const m of metrics) {
       const reason = m.result.status === "not_computable" ? m.result.reason : null;
       await db.con.run(
-        `INSERT INTO metrics VALUES ($1, $2, $3, $4, $5::DATE, $6::DATE, $7, $8, $9, $10, $11, $12::VARCHAR[], $13, $14,
-           $15::TIMESTAMP)`,
+        `INSERT INTO metrics (
+           disclosure_id, company_code, metric_code, period_type, period_start, period_end, status, value, unit,
+           reason_code, reason_message, needs, formula, definition_version, computed_at, derived
+         ) VALUES ($1, $2, $3, $4, $5::DATE, $6::DATE, $7, $8, $9, $10, $11, $12::VARCHAR[], $13, $14,
+           $15::TIMESTAMP, $16)`,
         [
           id,
           report.company_code,
@@ -99,6 +104,7 @@ export async function writeMetrics(
           m.formula,
           version,
           computedAt,
+          Boolean(m.derived),
         ] as never,
       );
       for (const [position, i] of m.inputs.entries()) {

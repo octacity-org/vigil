@@ -13,14 +13,15 @@
  * | `liabilities_to_assets` | point in time | 242 / 129 (242 = 129 − 296 when not reported) |
  * | `gross_margin` | cumulative, 3 months, 3 months a year earlier | income statement 31 / 3 |
  * | `gross_margin_change` | 3 months, in basis points | the 3-month margin against the same quarter a year earlier |
- * | `ebitda_a`, `ebitda_b`, `ebitda_b_minus_a` | cumulative | 31 + 32 + 33 + 34 + cash flow 7; 38 + 7 |
+ * | `ebitda_a`, `ebitda_b` | cumulative, 3 months | 31 + 32 + 33 + 34 + cash flow 7; 38 + 7 |
+ * | `ebitda_b_minus_a` | cumulative | EBITDA B − EBITDA A |
+ * | `cfo` | 3 months | cash flow 2 |
  * | `fcf`, `cfo_to_ebitda`, `capex_to_d_and_a` | cumulative | cash flow 2 + 133; 2 / EBITDA A; −133 / 7 |
  * | `accrual_ratio` | cumulative | (59 − cash flow 2) / average of 129 now and at the previous year end |
  * | `ebitda_a_ttm`, `net_debt_to_ebitda` | TTM | EBITDA A with the previous year-end report, CPI-adjusted (#93) |
  *
- * **Affected periods.** The TTM metrics of a report in quarters 1 to 3 use the company's previous year-end report (same
- * consolidation; the latest disclosure, so a correction is used once it is loaded, #204). Loading a year-end report, a
- * correction of one included, therefore also recomputes the next year's reports of quarters 1 to 3.
+ * Quarterly flows use the preceding quarter's cumulative figures. Q4 comparisons also use last year's Q3 and Q4,
+ * and interim TTM metrics use last year's Q4. Corrections and removals refresh all these dependent reports.
  *
  * Templates other than the general and holding ones (banks, insurance, finance) have none of these rows: their metrics
  * are stored as "not applicable".
@@ -41,14 +42,19 @@ import {
   type Input,
   type IsoDate,
   liabilitiesToAssets,
+  monthEndBefore,
+  monthsCovered,
   netDebtToEbitda,
   netDebtToEquity,
+  nextDay,
   notComputable,
   notReported,
   ok,
   pyRound,
   quickRatio,
   type Result,
+  type ThreeMonth,
+  threeMonthFlow,
   ttmFlow,
 } from "@vigil/core";
 import { CPI_FILE, readCpiFile } from "./cpi.ts";
@@ -134,8 +140,10 @@ interface Read {
 }
 
 export interface MetricContext {
-  /** The company's previous year-end report, for the TTM metrics; null when it is not loaded. */
+  /** Previous year end for TTM and the Q4 comparison. */
   priorYearEnd: ReportCells | null;
+  previousQuarter?: ReportCells | null;
+  priorYearQuarter3?: ReportCells | null;
   cpi: CpiSeries;
   /**
    * The balance sheet passed the reconciliation checks: then a borrowing row left empty counts as no borrowings
@@ -155,15 +163,167 @@ const derived = (code: string, result: Result<bigint | number>, unit: MetricUnit
 /** The value of a Result for use as an input of another metric. */
 const asInput = <T>(r: Result<T>): Input<T> => r;
 
+function incomeRole(report: ReportCells | null) {
+  if (!report) return undefined;
+  const keys = [...report.cells.keys()];
+  return INCOME_STATEMENT_ROLES.find((role) => keys.some((k) => k.startsWith(`${role}|`)));
+}
+
+function readCell(cell: Cell | undefined, code: string): Read {
+  return { code, result: cell === undefined ? notReported() : ok(cell.value), source: cell?.ref ?? null };
+}
+
+interface QuarterFlow {
+  code: string;
+  result: Result<bigint>;
+  inputs: MetricInputValue[];
+  flow?: ThreeMonth;
+}
+
+/** Choose the income column once for all rows. An empty cell in a reported column stays missing. */
+function quarterReader(
+  report: ReportCells,
+  context: MetricContext,
+  role: string | undefined,
+  end: string,
+  priorYear = false,
+) {
+  const standalone = [...report.cells.entries()]
+    .filter(([k, c]) => k.startsWith(`${role}|`) && c.period_type === "Q_STANDALONE" && c.period_end === end)
+    .map(([, c]) => c)
+    .sort((a, b) => a.ref.column_class.localeCompare(b.ref.column_class))[0];
+  // For the previous Q4, both cumulative cells must come from that year's filings in their own prices.
+  const usePriorEnd = priorYear && !standalone && report.quarter === 4;
+  const current = usePriorEnd ? context.priorYearEnd : report;
+  const previous = (priorYear ? context.priorYearQuarter3 : context.previousQuarter) ?? null;
+  const currentRole = usePriorEnd ? incomeRole(current) : role;
+  const previousRole = incomeRole(previous);
+  const suffix = priorYear ? ":prior_year" : "";
+  return (row: number, name: string): QuarterFlow => {
+    const code = `${name}:three_month${suffix}`;
+    const currentName = name + suffix;
+    const previousName = `${name}:previous_year_to_date${suffix}`;
+    const cashFlow = name === "cfo" || name === "d_and_a";
+    const reported = cashFlow ? undefined : standalone;
+    if (priorYear && !reported && report.quarter !== 4) {
+      return { code, result: notComputable("missing_input", `${end} tarihli 3 aylık sütun yok.`, [code]), inputs: [] };
+    }
+    if (!current) {
+      return {
+        code,
+        result: notComputable("missing_input", `${end} tarihli önceki yıl sonu raporu yok.`, [currentName]),
+        inputs: [],
+      };
+    }
+    const column = reported?.ref.column_class ?? CURRENT;
+    const cell = current.cells.get(key(cashFlow ? CASH_FLOW : (currentRole ?? ""), row, column));
+    if (!cell) {
+      return {
+        code,
+        result: notComputable("missing_input", `${end} tarihli raporda gerekli değer yok.`, [code]),
+        inputs: [tl(readCell(cell, code))],
+      };
+    }
+    const start = cell.period_start;
+    if (!start || cell.period_end !== end) {
+      return {
+        code,
+        result: notComputable("period_mismatch", `Rapor dönemi ${end} ile uyuşmuyor.`, [code]),
+        inputs: [tl(readCell(cell, code))],
+      };
+    }
+    const direct = monthsCovered({ start, end }) === 3;
+    const prev = direct
+      ? undefined
+      : previous?.cells.get(key(cashFlow ? CASH_FLOW : (previousRole ?? ""), row, CURRENT));
+    const inputs = direct
+      ? [tl(readCell(cell, code))]
+      : [tl(readCell(cell, currentName)), tl(readCell(prev, previousName))];
+    if (!direct && previous && !prev) {
+      return {
+        code,
+        result: notComputable("missing_input", "Önceki çeyrek raporunda gerekli değer yok.", [previousName]),
+        inputs,
+      };
+    }
+    if (prev && prev.period_start !== start) {
+      return {
+        code,
+        result: notComputable("period_mismatch", "Raporların dönem başlangıçları farklı.", [previousName]),
+        inputs,
+      };
+    }
+    const flow = threeMonthFlow({
+      name,
+      period: { start, end },
+      current: cell.value,
+      previous: prev?.value,
+      previousEnd: prev?.period_end,
+      cpi: context.cpi,
+    });
+    if (flow.status === "not_computable" && priorYear) {
+      // Match the stored input codes without changing date-specific CPI needs.
+      const { code: reason, message, needs } = flow.reason;
+      const scoped = needs.map((need) => {
+        if (need === name) return currentName;
+        if (need === `${name}:previous_year_to_date`) return previousName;
+        return need;
+      });
+      return { code, result: notComputable(reason, message, scoped), inputs };
+    }
+    if (flow.status !== "ok") return { code, result: flow, inputs };
+    const result = ok(flow.value.value);
+    return { code, result, inputs, flow: flow.value };
+  };
+}
+
+/** Preserve the underlying Turkish reasons (including missing report dates) as well as the combined needs. */
+function withReasons<T>(result: Result<T>, parts: Result<unknown>[]): Result<T> {
+  if (result.status !== "not_computable" || result.reason.code !== "missing_input") return result;
+  const reasons = parts.flatMap((p) => (p.status === "not_computable" ? [p.reason.message] : []));
+  return reasons.length
+    ? notComputable(result.reason.code, [...new Set(reasons)].join(" "), result.reason.needs)
+    : result;
+}
+
+/** All derived flows for a single quarter share one exact CPI fraction. */
+function quarterCalculation<T>(result: Result<T>, parts: QuarterFlow[], operation: string, suffix = "") {
+  const inputs = parts.flatMap((p) => p.inputs);
+  const factor = parts.find((p) => p.flow?.cpi_factor)?.flow?.cpi_factor;
+  const terms = parts.map(({ code, inputs, flow }) => {
+    if (!flow) return code;
+    const [current, previous] = inputs;
+    if (current && previous) return `(${current.code} - round(${previous.code} × CPI)) (${flow.source})`;
+    return `${code} (${flow.source})`;
+  });
+  let formula = terms.join(operation);
+  if (factor) {
+    inputs.push(
+      derived(`cpi_factor:numerator${suffix}`, ok(factor.numerator), "count"),
+      derived(`cpi_factor:denominator${suffix}`, ok(factor.denominator), "count"),
+    );
+    formula += ` (CPI = ${factor.numerator}/${factor.denominator}, round half away from zero)`;
+  }
+  return {
+    result: withReasons(
+      result,
+      parts.map((p) => p.result),
+    ),
+    inputs,
+    formula,
+    derived: result.status === "ok" && parts.some((p) => p.flow?.derived),
+  };
+}
+
 /** Compute every metric of one report. */
 export function computeReportMetrics(report: ReportCells, context: MetricContext): MetricValue[] {
   const { cells } = report;
-  const isRole = INCOME_STATEMENT_ROLES.find((role) => [...cells.keys()].some((k) => k.startsWith(`${role}|`)));
+  const isRole = incomeRole(report);
   const hasBalanceSheet = [...cells.keys()].some((k) => k.startsWith(`${BALANCE_SHEET}|`));
   const hasCashFlow = [...cells.keys()].some((k) => k.startsWith(`${CASH_FLOW}|`));
   const read = (role: string | undefined, row: number, column: string, code: string): Read => {
     const c = role === undefined ? undefined : cells.get(key(role, row, column));
-    return { code, result: c === undefined ? notReported() : ok(c.value), source: c?.ref ?? null };
+    return readCell(c, code);
   };
 
   // The report's periods, from its own columns.
@@ -186,11 +346,13 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
     unit: MetricUnit,
     formula: string,
     inputs: MetricInputValue[],
+    isDerived = false,
   ) => {
     if (period.end === null) return; // the report has no column for this period at all
     out.push({
       metric_code,
       period_type,
+      derived: isDerived,
       period_start: period.start,
       period_end: period.end,
       result,
@@ -428,80 +590,89 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
     [tl(netProfit), tl(cfo), tl(totalAssets), tl(assetsPrior)],
   );
 
-  // Three-month gross margin (#61): the report's own 3-month columns for the quarter and a year earlier.
-  if (generalIs) {
-    const yearEarlier = (d: string | null) => (d === null ? null : `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`);
-    const quarterColumn = (end: string | null) =>
-      [...cells.entries()]
-        .filter(([k, c]) => k.startsWith(`${isRole}|3|`) && c.period_type === "Q_STANDALONE" && c.period_end === end)
-        .map(([, c]) => c)
-        .sort((a, b) => a.ref.column_class.localeCompare(b.ref.column_class))[0];
-    const margin = (end: string | null, suffix: string) => {
-      const col = quarterColumn(end);
-      const gp = col === undefined ? null : is(31, `gross_profit:three_month${suffix}`, col.ref.column_class);
-      const rev = col === undefined ? null : is(3, `revenue:three_month${suffix}`, col.ref.column_class);
-      const result: Result<number> =
-        gp === null || rev === null
-          ? notComputable(
-              "period_mismatch",
-              "Raporda bu dönemin 3 aylık kolonu yok; önceki rapordan türetilmesi gerekir.",
-              ["gross_profit:three_month", "revenue:three_month"],
-            )
-          : grossMargin(gp.result, rev.result);
-      return { col, result, inputs: gp === null || rev === null ? [] : [tl(gp), tl(rev)] };
-    };
-    const now3 = margin(flowEnd, "");
-    const before3 = margin(yearEarlier(flowEnd), ":prior_year");
-    const p = (m: typeof now3, end: string | null) => ({
-      start: m.col?.period_start ?? null,
-      end: m.col?.period_end ?? end,
-    });
-    add(
-      "gross_margin",
-      "three_month",
-      p(now3, flowEnd),
-      now3.result,
-      "ratio",
-      "gross_profit:three_month / revenue:three_month",
-      now3.inputs,
-    );
-    add(
-      "gross_margin",
-      "three_month",
-      p(before3, yearEarlier(flowEnd)),
-      before3.result,
-      "ratio",
-      "gross_profit:three_month / revenue:three_month (a year earlier)",
-      before3.inputs,
-    );
-    const changeInputs = collect({ gross_margin: now3.result, "gross_margin:prior_year": before3.result });
-    const changeBps: Result<number> =
-      "values" in changeInputs
-        ? ok(pyRound((changeInputs.values.gross_margin - changeInputs.values["gross_margin:prior_year"]) * 10_000))
-        : changeInputs;
-    add(
-      "gross_margin_change",
-      "three_month",
-      p(now3, flowEnd),
-      changeBps,
-      "bps",
-      "round((gross_margin - gross_margin:prior_year) × 10000) (half to even)",
-      [derived("gross_margin", now3.result, "ratio"), derived("gross_margin:prior_year", before3.result, "ratio")],
-    );
+  if (flowEnd !== null) {
+    const quarterPeriod = (end: string) => ({ start: nextDay(monthEndBefore(end, 3)), end });
+    const quarter = quarterPeriod(flowEnd);
+    const current = quarterReader(report, context, isRole, flowEnd);
+    const gp = current(31, "gross_profit");
+    const addQuarter = (
+      code: string,
+      m: ReturnType<typeof quarterCalculation<bigint | number>>,
+      unit: MetricUnit,
+      period = quarter,
+    ) => add(code, "three_month", period, m.result, unit, m.formula, m.inputs, m.derived);
+
+    if (generalIs) {
+      const priorEnd = `${Number(flowEnd.slice(0, 4)) - 1}${flowEnd.slice(4)}`;
+      const prior = quarterReader(report, context, isRole, priorEnd, true);
+      const margin = (profit: QuarterFlow, revenue: QuarterFlow, suffix = "") =>
+        quarterCalculation(grossMargin(profit.result, revenue.result), [profit, revenue], " / ", suffix);
+      const now = margin(gp, current(3, "revenue"));
+      const before = margin(prior(31, "gross_profit"), prior(3, "revenue"), ":prior_year");
+      addQuarter("gross_margin", now, "ratio");
+      addQuarter("gross_margin", before, "ratio", quarterPeriod(priorEnd));
+
+      const margins = collect({ gross_margin: now.result, "gross_margin:prior_year": before.result });
+      const change =
+        "values" in margins
+          ? ok(pyRound((margins.values.gross_margin - margins.values["gross_margin:prior_year"]) * 10_000))
+          : withReasons<number>(margins, [now.result, before.result]);
+      const inputs = [
+        derived("gross_margin", now.result, "ratio"),
+        derived("gross_margin:prior_year", before.result, "ratio"),
+      ];
+      let formula = "round((gross_margin - gross_margin:prior_year) × 10000) (half to even)";
+      if (now.derived || before.derived) {
+        inputs.push(...now.inputs, ...before.inputs);
+        formula += ` (gross_margin = ${now.formula}, gross_margin:prior_year = ${before.formula})`;
+      }
+      add(
+        "gross_margin_change",
+        "three_month",
+        quarter,
+        change,
+        "bps",
+        formula,
+        inputs,
+        change.status === "ok" && (now.derived || before.derived),
+      );
+    }
+
+    const da = current(7, "d_and_a");
+    if (generalIs && hasCashFlow) {
+      const ga = current(32, "g_and_a");
+      const selling = current(33, "selling_expenses");
+      const rd = current(34, "r_and_d");
+      const value = ebitdaA({
+        gross_profit: gp.result,
+        g_and_a: ga.result,
+        selling_expenses: selling.result,
+        r_and_d: rd.result,
+        d_and_a: da.result,
+      });
+      addQuarter("ebitda_a", quarterCalculation(value, [gp, ga, selling, rd, da], " + "), "TRY");
+    } else add("ebitda_a", "three_month", quarter, na("FAVÖK"), "TRY", "", []);
+    if (isRole !== undefined && hasCashFlow) {
+      const op = current(38, "operating_profit");
+      const value = ebitdaB({ operating_profit: op.result, d_and_a: da.result });
+      addQuarter("ebitda_b", quarterCalculation(value, [op, da], " + "), "TRY");
+    } else add("ebitda_b", "three_month", quarter, na("FAVÖK"), "TRY", "", []);
+    if (hasCashFlow) {
+      const cash = current(2, "cfo");
+      addQuarter("cfo", quarterCalculation(cash.result, [cash], ""), "TRY");
+    } else add("cfo", "three_month", quarter, na("İşletme nakit akışı"), "TRY", "", []);
   }
 
   // TTM (decision 0014): EBITDA A over the last twelve months, with the previous year-end report.
   const ttmPeriod = { start: null, end: flowEnd };
   if (generalIs && hasCashFlow && flowStart !== null && flowEnd !== null) {
-    const prior = context.priorYearEnd;
+    const prior = report.quarter === 4 ? null : context.priorYearEnd;
     const priorYtd = ebitda(ebitdaInputs(PRIOR));
     let priorFull: Result<bigint> = notReported();
     let priorEnd: IsoDate | null = null;
     if (prior !== null) {
       const priorCells = (role: string, row: number) => prior.cells.get(key(role, row, CURRENT));
-      const pRole = INCOME_STATEMENT_ROLES.find((role) =>
-        [...prior.cells.keys()].some((k) => k.startsWith(`${role}|`)),
-      );
+      const pRole = incomeRole(prior);
       const v = (role: string | undefined, row: number): Result<bigint> => {
         const c = role === undefined ? undefined : priorCells(role, row);
         return c === undefined ? notReported() : ok(c.value);
@@ -561,14 +732,19 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
   return out;
 }
 
-/** The company's latest loaded year-end report before `report`'s year, with the same consolidation. */
-async function priorYearEnd(db: Database, report: ReportCells): Promise<ReportCells | null> {
+/** Latest loaded version for the same company and consolidation, in API version order. */
+async function latestReport(
+  db: Database,
+  report: ReportCells,
+  year: number,
+  quarter: number,
+): Promise<ReportCells | null> {
   const [r] = await rows(
     db,
     `SELECT disclosure_id FROM reports
-     WHERE company_code = $1 AND consolidation_type = $2 AND year = $3 AND quarter = 4
-     ORDER BY disclosure_id DESC LIMIT 1`,
-    [report.company_code, report.consolidation_type, report.year - 1],
+     WHERE company_code = $1 AND consolidation_type = $2 AND year = $3 AND quarter = $4
+     ORDER BY published_at DESC NULLS LAST, disclosure_id DESC LIMIT 1`,
+    [report.company_code, report.consolidation_type, year, quarter],
   );
   return r === undefined ? null : readReportCells(db, Number(r.disclosure_id));
 }
@@ -597,7 +773,9 @@ export async function computeAndStore(db: Database, disclosureId: number, option
   if (report === null) return false;
   shippedCpi ??= options.cpi === undefined ? readCpiFile(CPI_FILE) : null;
   const metrics = computeReportMetrics(report, {
-    priorYearEnd: report.quarter === 4 ? null : await priorYearEnd(db, report),
+    priorYearEnd: await latestReport(db, report, report.year - 1, 4),
+    previousQuarter: report.quarter > 1 ? await latestReport(db, report, report.year, report.quarter - 1) : null,
+    priorYearQuarter3: report.quarter === 4 ? await latestReport(db, report, report.year - 1, 3) : null,
     cpi: options.cpi ?? (shippedCpi as CpiSeries),
     balanceSheetComplete: await balanceSheetComplete(db, disclosureId),
   });
@@ -605,18 +783,20 @@ export async function computeAndStore(db: Database, disclosureId: number, option
   return true;
 }
 
-/** The reports whose TTM metrics use a year-end report of this company, year and consolidation. */
+/** Reports that may use this period for quarterly flows, a prior Q4 comparison or TTM. */
 async function dependents(
   db: Database,
   period: { company_code: string; consolidation_type: string; year: number; quarter: number },
 ): Promise<number[]> {
-  if (period.quarter !== 4) return [];
   return (
     await rows(
       db,
       `SELECT disclosure_id FROM reports
-       WHERE company_code = $1 AND consolidation_type = $2 AND year = $3 AND quarter < 4 ORDER BY disclosure_id`,
-      [period.company_code, period.consolidation_type, period.year + 1],
+       WHERE company_code = $1 AND consolidation_type = $2 AND (
+         (year = $3 AND quarter = $4 + 1 AND $4 < 4) OR
+         (year = $3 + 1 AND (($4 = 3 AND quarter = 4) OR ($4 = 4 AND quarter <= 4)))
+       ) ORDER BY disclosure_id`,
+      [period.company_code, period.consolidation_type, period.year, period.quarter],
     )
   ).map((r) => Number(r.disclosure_id));
 }
@@ -638,8 +818,7 @@ export async function periodOf(db: Database, disclosureId: number) {
 }
 
 /**
- * Refresh the metrics affected by a report that was loaded or removed: the report itself and, for a year-end report,
- * the next year's reports of quarters 1 to 3, whose TTM metrics use it. `removed` gives the period of a report that is
+ * Refresh the report and its dependents. `removed` gives the period of a report that is
  * no longer loaded. Returns the reports whose metrics were written.
  */
 export async function refreshMetrics(

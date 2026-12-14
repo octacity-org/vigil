@@ -5,7 +5,7 @@ exports[`example: a route that reads DuckDB answers from the fixtures (snapshot)
   "company_code": "TSTGN",
   "disclosure_id": 9000001,
   "facts": 10,
-  "metrics": 19,
+  "metrics": 22,
   "period": "2026/2",
   "template": "general",
 }

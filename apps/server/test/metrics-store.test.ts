@@ -79,6 +79,7 @@ describe("writeMetrics", () => {
         company_code: "TSTGN",
         metric_code: "cash_to_total_assets",
         period_type: "point_in_time",
+        derived: false,
         period_start: null,
         period_end: "2026-06-30",
         status: "ok",
@@ -172,10 +173,11 @@ describe("writeMetrics", () => {
     const q2 = { ...cashToAssets(), metric_code: "revenue", unit: "TRY" as const, result: ok(1_000_000n), inputs: [] };
     await writeMetrics(db, REPORT, [
       { ...q2, period_type: "cumulative", period_start: "2026-01-01" },
-      { ...q2, period_type: "three_month", period_start: "2026-04-01", result: ok(600_000n) },
+      { ...q2, period_type: "three_month", period_start: "2026-04-01", result: ok(600_000n), derived: true },
       { ...q2, period_type: "cumulative", period_start: "2025-01-01", period_end: "2025-06-30", result: ok(800_000n) },
     ]);
     const stored = await readMetrics(db, ID);
+    expect(stored.map((m) => m.derived)).toEqual([false, false, true]);
     expect(stored.map((m) => [m.period_type, m.period_start, m.period_end, m.value])).toEqual([
       ["cumulative", "2025-01-01", "2025-06-30", "800000"],
       ["cumulative", "2026-01-01", "2026-06-30", "1000000"],
@@ -232,6 +234,20 @@ test("valueText is exact: whole TL as digits, a ratio as the shortest text that 
   expect(Number(valueText(1 / 3))).toBe(1 / 3);
   expect(valueText(-0)).toBe("0");
   expect(() => valueText(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+});
+
+test("migration 11 preserves existing metrics and defaults derived to false", async () => {
+  const con = await (await DuckDBInstance.create(":memory:")).connect();
+  await migrate(con, MIGRATIONS.slice(0, 10));
+  await con.run(`INSERT INTO metrics (disclosure_id, company_code, metric_code, period_type, period_end, status,
+    value, unit, definition_version, computed_at)
+    VALUES (1, 'TSTGN', 'gross_margin', 'three_month', '2026-06-30', 'ok', '0.25', 'ratio', '2026-11-01', now())`);
+  await migrate(con);
+  expect((await con.runAndReadAll("SELECT value, derived FROM metrics")).getRowObjectsJS()).toEqual([
+    { value: "0.25", derived: false },
+  ]);
+  await expect(con.run("UPDATE metrics SET derived = NULL")).rejects.toThrow("NOT NULL");
+  con.closeSync();
 });
 
 test("migration 6 adds empty metrics tables to a version 5 database", async () => {

@@ -59,12 +59,14 @@ async function version9(): Promise<DuckDBConnection> {
 }
 
 describe("migration 10: findings.title (#411)", () => {
+  const afterVersion9 = MIGRATIONS.filter((m) => m.version > 9).map((m) => m.version);
+
   test("keeps every finding and every other column exactly, and the steps", async () => {
     const con = await version9();
     const before = await read(con, "SELECT * EXCLUDE (title) FROM findings ORDER BY id");
     const steps = await read(con, "SELECT * FROM finding_steps ORDER BY position");
 
-    expect(await migrate(con)).toEqual([10]);
+    expect(await migrate(con)).toEqual(afterVersion9);
 
     expect(await read(con, "SELECT * FROM findings ORDER BY id")).toEqual(before);
     expect(await read(con, "SELECT * FROM finding_steps ORDER BY position")).toEqual(steps);
@@ -100,7 +102,7 @@ describe("migration 10: findings.title (#411)", () => {
 
   test("runs once", async () => {
     const con = await version9();
-    expect(await migrate(con)).toEqual([10]);
+    expect(await migrate(con)).toEqual(afterVersion9);
     expect(await migrate(con)).toEqual([]);
   });
 

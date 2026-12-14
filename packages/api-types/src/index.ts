@@ -44,6 +44,9 @@ export interface Period {
   start: IsoDate | null;
   end: IsoDate;
   type: PeriodType;
+  /** On three_month metrics only. True if any flow was derived from cumulative figures,
+   * false for reported three-month columns (including Q1) or unavailable results. */
+  derived?: boolean;
   /** The column header as filed. */
   label: string;
   currency_part: CurrencyPart;
