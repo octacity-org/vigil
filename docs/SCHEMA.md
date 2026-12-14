@@ -112,6 +112,7 @@ A metric is a value or the reason it cannot be computed (#65), so the UI can sho
 | `formula` | VARCHAR | e.g. `gross_profit / revenue` |
 | `definition_version` | VARCHAR | Version of the metric definitions it was computed under (`2026-11-01` in this release) |
 | `computed_at` | TIMESTAMP | UTC |
+| `derived` | BOOLEAN NOT NULL DEFAULT FALSE | True when a three-month metric uses at least one flow derived from cumulative figures (#357) |
 
 Primary key: `(disclosure_id, metric_code, period_type, period_end)`. Checks: a value exactly when `ok`, a reason exactly when `not_computable`.
 
@@ -119,13 +120,20 @@ Primary key: `(disclosure_id, metric_code, period_type, period_end)`. Checks: a 
 
 - A report's metrics and inputs are replaced as a whole, in one transaction.
 - Loading the report again, or removing it, removes its metrics: they were computed from the old facts.
-- **Computing (#209).** The processor computes a report's metrics right after loading it, from its own facts in DuckDB:
-  - point in time: current, quick and cash ratios; net debt (decision 0012); net debt / equity; liabilities / assets;
-  - cumulative: gross margin, EBITDA A and B and their difference, FCF, CFO / EBITDA, capex / D&A and the accrual ratio;
-  - 3 months: gross margin for the quarter and a year earlier, and the change in basis points;
-  - TTM: EBITDA A, and net debt / TTM EBITDA.
+- `bun run export` writes all columns (`metrics.*`) to `metrics.csv`, including `derived`.
+- **Computing (#209).** The processor computes these metrics from the facts in DuckDB right after loading a report.
+  - **Point in time** — current, quick and cash ratios, net debt (decision 0012), net debt / equity and liabilities / assets.
+  - **Cumulative** — gross margin, EBITDA A and B and their difference, FCF, CFO / EBITDA, capex / D&A and the accrual ratio.
+  - **3 months** — `ebitda_a`, `ebitda_b`, `cfo`, gross margin for the quarter and a year earlier, and the change in gross margin in basis points.
+  - **TTM** — EBITDA A and net debt / TTM EBITDA.
+
   Templates without these rows (banks, insurance, finance) get each metric as `not_applicable`.
-- **Affected periods.** TTM uses the company's previous year-end report with the same consolidation; the latest disclosure is used, so it is a correction once that is loaded (#204). Loading or removing a year-end report therefore also recomputes the next year's quarters 1–3. On 2026/2 plus KATMR 2025/4, KATMR 2026/2 has TTM EBITDA A 538,486,608 TL (277,048,821 + 606,401,770 × CPI factor − 452,651,667).
+- **Affected periods.** Loading, correcting or removing a report for year `Y` also recomputes dependent reports for the same company and consolidation. Each calculation uses the latest loaded disclosure for each input period (#204).
+  - Q1–Q3 each trigger the next quarter in `Y` because three-month flows can depend on the previous quarter's cumulative figures.
+  - Q3 also triggers Q4 of `Y+1` for the prior-year gross margin comparison.
+  - Q4 triggers Q1–Q4 of `Y+1`. Q1–Q3 use the previous year end for TTM. Q4 uses it for the prior-year gross margin comparison and uses its own full year for TTM.
+
+  For example, using KATMR 2026/2 and 2025/4 gives TTM EBITDA A of 538,486,608 TL for 2026/2 (277,048,821 + 606,401,770 × CPI factor − 452,651,667).
 
 ### `findings` — one row per rule, report and config version (#185)
 
@@ -381,6 +389,7 @@ WHERE c.severity = 'blocking' AND c.status = 'fail';
 | 8 | `finding_steps`, `finding_inputs`, `findings.calculation_formula` and `definition_id` (#186); findings stored before it have no steps until the rules run again |
 | 9 | `config_versions` (#187) |
 | 10 | Drop `findings.title` (#411); the API derives each finding's title from its `rule` |
+| 11 | `metrics.derived` (#357) |
 
 ## CPI series
 

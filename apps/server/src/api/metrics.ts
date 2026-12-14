@@ -33,6 +33,7 @@ export const METRIC_LABELS: Readonly<Record<string, string>> = {
   ebitda_b_minus_a: "FAVÖK farkı (B − A)",
   ebitda_a_ttm: "Son 12 ay FAVÖK (tanım A)",
   fcf: "Serbest nakit akışı",
+  cfo: "İşletme nakit akışı",
   cfo_to_ebitda: "İşletme nakit akışı / FAVÖK",
   capex_to_d_and_a: "Yatırım harcaması / amortisman",
   accrual_ratio: "Tahakkuk oranı",
@@ -176,7 +177,7 @@ export function metricRoutes(db: Database): Routes {
         db,
         `SELECT metric_code, period_type, strftime(period_start, '%Y-%m-%d') AS period_start,
                 strftime(period_end, '%Y-%m-%d') AS period_end, status, value, unit, reason_code, reason_message,
-                needs, formula, definition_version
+                needs, formula, definition_version, derived
          FROM metrics WHERE disclosure_id = $1`,
         [id],
       );
@@ -204,6 +205,7 @@ export function metricRoutes(db: Database): Routes {
         const unit = String(m.unit) as Unit;
         const status = String(m.status);
         const period = metricPeriod(String(m.period_type), m.period_start as string | null, String(m.period_end));
+        if (period.type === "three_month") period.derived = Boolean(m.derived);
         const inputs = inputRows.filter(
           (i) => i.metric_code === code && i.period_type === m.period_type && i.period_end === m.period_end,
         );
