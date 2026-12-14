@@ -377,6 +377,14 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS search_key VARCHAR;
   { version: 8, name: "finding_steps and finding_inputs (#186)", sql: FINDING_STEPS_SQL },
   { version: 9, name: "config_versions (#187)", sql: CONFIG_VERSIONS_SQL },
   { version: 10, name: "drop findings.title (#411)", sql: DROP_FINDING_TITLE_SQL },
+  {
+    version: 11,
+    name: "mark derived three-month metrics (#357)",
+    sql: `
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS derived BOOLEAN DEFAULT FALSE;
+ALTER TABLE metrics ALTER COLUMN derived SET NOT NULL;
+`,
+  },
 ];
 
 export const SCHEMA_VERSION_SQL = `
