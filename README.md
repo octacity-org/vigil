@@ -134,6 +134,25 @@ docker compose start server
 
 The command opens the source database read-only and refuses to overwrite an existing output directory unless `--overwrite` is passed. Exported KAP data stays subject to KAP's terms (see [`docs/legal.md`](docs/legal.md)).
 
+## Back up and restore
+
+Stop Vigil first. A backup holds the archive `data/vigil.zova`, `data/vigil.settings.json` when there is one (it may contain an API key, so keep the backup private) and a manifest with their SHA-256:
+
+```bash
+bun run backup --data data --out backups/vigil
+bun run restore --from backups/vigil --data data
+```
+
+When `backup.json` is present, `restore` verifies the files against its SHA-256 checksums (without it, they are restored unverified), then builds `data/vigil.duckdb` again from the restored archive. Restoring over existing data requires `--overwrite`, and so does replacing an existing backup. If a restore fails, the previous files are put back; if it is interrupted, they stay in `data/.vigil-restore-old-*`. The backup's output directory cannot be inside or contain the data folder. A backup contains KAP files, which stay subject to KAP's terms (see [`docs/legal.md`](docs/legal.md)). Company metadata from KAP is not in the backup, and checks that need a company's sector wait for it: after restoring, run `bun run companies`, then `bun run rebuild`.
+
+With Docker Compose:
+
+```bash
+docker compose stop server
+docker compose run --rm -v ./backups:/backups server bun run backup --out /backups/vigil
+docker compose start server
+```
+
 ## Documentation
 
 | Document | Content |

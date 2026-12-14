@@ -102,6 +102,24 @@ function takeLock(path: string): string {
   throw new StoreError("locked", `could not take the lock ${lock}`, path);
 }
 
+/**
+ * Take the lock `openStore` uses, without opening the archive; returns how to release it. For work on the file itself
+ * (backup, restore); `openStore` with `lockHeld` then opens it under the same lock.
+ */
+export function lockStoreFile(path: string): () => void {
+  const lock = takeLock(path);
+  return () => rmSync(lock, { force: true });
+}
+
+/** The Zova format of a file, read without opening it as a database, so nothing is upgraded or written. */
+export function probeStoreFormat(path: string): ReturnType<typeof probeFormat> {
+  try {
+    return probeFormat(path);
+  } catch (e) {
+    throw new StoreError("not_zova", `${path} is not a Zova file or is damaged: ${(e as Error).message}`, path);
+  }
+}
+
 function bind(stmt: ReturnType<Database["prepare"]>, params: readonly SqlValue[]): void {
   params.forEach((v, i) => {
     const at = i + 1;
@@ -286,13 +304,16 @@ export function upgradeStore(path: string): FormatUpgrade | null {
 /**
  * Open `{dataDir}/vigil.zova`, creating the folder and the file on first start. A file in an older Zova format is
  * upgraded first (`upgradeStore`); `onUpgrade` hears about it. Throws `StoreError` for a file that is not Zova, a file
- * in use, a format this Vigil cannot open, or an upgrade that failed.
+ * in use, a format this Vigil cannot open, or an upgrade that failed. With `lockHeld` the caller already holds the
+ * lock (`lockStoreFile`) and releases it: closing the store leaves it in place.
  */
-export function openStore(dataDir: string, options: { onUpgrade?: (upgrade: FormatUpgrade) => void } = {}): Store {
+export function openStore(
+  dataDir: string,
+  options: { onUpgrade?: (upgrade: FormatUpgrade) => void; lockHeld?: boolean } = {},
+): Store {
   const path = join(resolve(dataDir), STORE_FILE);
   mkdirSync(dirname(path), { recursive: true });
-  const lock = takeLock(path);
-  const release = () => rmSync(lock, { force: true });
+  const release = options.lockHeld ? () => {} : lockStoreFile(path);
   try {
     if (existsSync(path)) {
       const upgrade = upgradeStore(path);

@@ -17,6 +17,10 @@ node_modules/
 apps/web/test-results/
 apps/web/playwright-report/
 
+# Local backups and settings; the settings file may hold an API key.
+backups/
+vigil.settings.json
+
 # Editors / OS
 .vscode/
 .idea/
