@@ -5,6 +5,7 @@
 .git
 .github
 data
+backups
 tests
 docs
 **/test
