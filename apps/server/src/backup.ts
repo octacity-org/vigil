@@ -142,19 +142,20 @@ export async function backupData(dataDir: string, outDir: string, options: Backu
   const release = lockStoreFile(sourceStore);
   let staging: string | null = null;
   try {
+    // Writes that are only in a journal would be missing from a copy of the archive alone. Checked before the probe,
+    // which opens the archive: that can create a `-shm` file next to a WAL, or fail on a journal as if damaged.
+    for (const suffix of ["-wal", "-journal"]) {
+      const sidecar = `${sourceStore}${suffix}`;
+      if (existsSync(sidecar) && statSync(sidecar).size > 0) {
+        throw new Error(`Unfinished writes in ${sidecar}; start and stop Vigil once, then back up`);
+      }
+    }
     const format = probeStoreFormat(sourceStore);
     if (format.compatibility !== "current") {
       throw new Error(
         `${sourceStore} uses Zova format ${format.formatVersion}, which this Vigil does not back up as it is; ` +
           "start the matching Vigil release once (it upgrades older files), then back up",
       );
-    }
-    // Writes that are only in a journal would be missing from a copy of the archive alone.
-    for (const suffix of ["-wal", "-journal"]) {
-      const sidecar = `${sourceStore}${suffix}`;
-      if (existsSync(sidecar) && statSync(sidecar).size > 0) {
-        throw new Error(`Unfinished writes in ${sidecar}; start and stop Vigil once, then back up`);
-      }
     }
 
     mkdirSync(dirname(targetDir), { recursive: true });

@@ -288,6 +288,28 @@ describe("backup and restore (#193)", () => {
     expect(readdirSync(data)).toEqual([STORE_FILE]);
   });
 
+  test.each(["-wal", "-journal"])("unfinished writes in %s are refused before the archive opens", async (suffix) => {
+    const store = openStore(data);
+    try {
+      migrateStore(store);
+    } finally {
+      store.close();
+    }
+    const sidecar = join(data, `${STORE_FILE}${suffix}`);
+    writeFileSync(sidecar, "unfinished writes");
+    const files = readdirSync(data).sort();
+
+    const error = await backupData(data, out).then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(error?.message).toMatch(/Unfinished writes/);
+    expect(error?.message).toContain(sidecar);
+    expect(readdirSync(data).sort()).toEqual(files);
+    // Neither the output directory nor a staging directory was made.
+    expect(readdirSync(dir)).toEqual(["data"]);
+  });
+
   test("a data folder in use is refused in both directions", async () => {
     await seed();
     await backupData(data, out);
