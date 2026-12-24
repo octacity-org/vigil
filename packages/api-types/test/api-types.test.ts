@@ -49,12 +49,15 @@ test("the docs example is a finding with a calculation", () => {
     "margin_q",
     "margin_q_prior",
     "change_bps",
+    "margin_effect",
+    "total_assets",
+    "effect_share",
   ]);
 });
 
 test("every Value in the example follows the rules", () => {
   const all = values(example());
-  expect(all.length).toBe(5); // size + four inputs
+  expect(all.length).toBe(6); // size + five inputs
   for (const v of all) {
     expect(["ok", "not_reported", "not_computable"]).toContain(v.status);
     expect(["TRY", "ratio", "bps", "days", "count"]).toContain(v.unit);

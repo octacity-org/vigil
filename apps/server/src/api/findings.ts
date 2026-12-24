@@ -129,6 +129,8 @@ function thresholdsForRule(rule: RuleId, config: VigilConfig | null): Record<str
       return {
         min_revenue_try: config.s1_gross_margin.min_three_month_revenue_tl.toString(),
         min_abs_change_bps: config.s1_gross_margin.x_min_abs_delta_bps,
+        min_effect_share: config.s1_gross_margin.z_min_share_of_denominator,
+        effect_denominator: config.s1_gross_margin.denominator,
       };
     case "profit_cash_divergence":
       return {

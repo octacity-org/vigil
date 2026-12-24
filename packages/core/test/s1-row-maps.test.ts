@@ -35,6 +35,7 @@ describe("S1 by canonical item", () => {
       "general_role_310003-row-5",
       "general_role_310003-row-7",
       "general_role_310003-row-5",
+      "general_role_210015-row-129", // the balance sheet was not renumbered
     ]);
   });
 

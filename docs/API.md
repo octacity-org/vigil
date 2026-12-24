@@ -350,7 +350,7 @@ The list item plus `calculation` (as in [Calculation](#calculation)), `threshold
   "headline": "3 aylık brüt marj bir yıl önceki %47,50 seviyesinden %21,54 seviyesine geriledi.",
   "config_version": "2026-11-01",
   "created_at": "2026-11-01T12:00:00Z",
-  "thresholds": { "min_revenue_try": "100000000", "min_abs_change_bps": 1000 },
+  "thresholds": { "min_revenue_try": "100000000", "min_abs_change_bps": 1000, "min_effect_share": 0.01, "effect_denominator": "total_assets" },
   "methodology_url": "/methodology/gross_margin_change",
   "calculation": {
     "formula": "(gross_profit_q / revenue_q - gross_profit_q_prior / revenue_q_prior) * 10000",
@@ -422,17 +422,30 @@ The list item plus `calculation` (as in [Calculation](#calculation)), `threshold
       },
       { "id": "margin_q", "label": "Brüt marj, 2026 Ç2", "formula": "gross_profit_q / revenue_q", "result": "0.215430" },
       { "id": "margin_q_prior", "label": "Brüt marj, 2025 Ç2", "formula": "gross_profit_q_prior / revenue_q_prior", "result": "0.475035" },
-      { "id": "change_bps", "label": "Değişim (baz puan)", "formula": "(margin_q - margin_q_prior) * 10000", "result": "-2596" }
+      { "id": "change_bps", "label": "Değişim (baz puan)", "formula": "(margin_q - margin_q_prior) * 10000", "result": "-2596" },
+      { "id": "margin_effect", "label": "Marj değişiminin TL etkisi", "formula": "gross_profit_q - gross_profit_q_prior / revenue_q_prior * revenue_q", "result": "-228348769" },
+      {
+        "id": "total_assets",
+        "label": "Toplam varlıklar, dönem sonu",
+        "value": {
+          "value": "14795418421",
+          "unit": "TRY",
+          "status": "ok",
+          "period": { "start": null, "end": "2026-06-30", "type": "point_in_time", "label": "Cari Dönem 30.06.2026", "currency_part": "total" },
+          "source": { "system": "KAP", "document_id": "1651411", "table": "general_role_210015", "row": "general_role_210015-row-129", "row_label": "TOPLAM VARLIKLAR", "column": "col-order-class-4", "shown_value": "14.795.418.421", "scale": "TL", "url": "https://www.kap.org.tr/tr/Bildirim/1651411" }
+        }
+      },
+      { "id": "effect_share", "label": "Etkinin toplam varlıklara oranı", "formula": "margin_effect / total_assets", "result": "-0.015434" }
     ]
   }
 }
 ```
 
-The three shorter sources omit fields that repeat the first one (`company_code`, `report`, `period_label`, `published_at`) only to keep this page readable; the API always sends every field.
+The four shorter sources omit fields that repeat the first one (`company_code`, `report`, `period_label`, `published_at`) only to keep this page readable; the API always sends every field.
 
-Check by hand: 189,492,068 / 879,599,263 = 0.215430; 330,145,727 / 694,991,758 = 0.475035; (0.215430 − 0.475035) × 10,000 = −2,596 bps. The prior-year figures are the 2025 quarter as restated in the 2026/2 report (IAS 29); the 2025/2 report filed 1,085,459,841 TL cumulative revenue for the half year, which the version endpoint (#222) returns as version 1.
+Check by hand: 189,492,068 / 879,599,263 = 0.215430; 330,145,727 / 694,991,758 = 0.475035; (0.215430 − 0.475035) × 10,000 = −2,596 bps. The change is worth 189,492,068 − 330,145,727 / 694,991,758 × 879,599,263 = −228,348,769 TL, which is 1.54% of total assets (14,795,418,421 TL). Both conditions of decision 0015 hold: at least 1,000 bps and at least 1% of total assets, whatever the direction. The prior-year figures are the 2025 quarter as restated in the 2026/2 report (IAS 29); the 2025/2 report filed 1,085,459,841 TL cumulative revenue for the half year, which the version endpoint (#222) returns as version 1.
 
-The thresholds come from the configuration file (`config/vigil.json`, #69): `s1_gross_margin.min_three_month_revenue_tl` and `x_min_abs_delta_bps`. `calculation` is built by the rule itself (`packages/core/src/provenance.ts`, #72); a test reads this example and compares it with what `detectGrossMarginDeviation` returns for KATMR's golden filing.
+The thresholds come from the configuration file (`config/vigil.json`, #69): `s1_gross_margin.min_three_month_revenue_tl`, `x_min_abs_delta_bps`, `z_min_share_of_denominator` and `denominator`. `calculation` is built by the rule itself (`packages/core/src/provenance.ts`, #72); a test reads this example and compares it with what `detectGrossMarginDeviation` returns for KATMR's golden filing.
 
 ### Quality
 

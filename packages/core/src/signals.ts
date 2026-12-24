@@ -131,8 +131,11 @@ function evidence(metric: string, f: ParsedFinancialFact): EvidenceItem {
 }
 
 /**
- * S1: 3-month commercial gross margin (gross_profit_commercial / revenue; rows 5 and 3 in 2026/2) against the same quarter of the prior year, restated
- * (col-order-class-6 vs col-order-class-7). Thresholds: X and the revenue floor from the configuration (#69).
+ * S1: 3-month commercial gross margin (gross_profit_commercial / revenue; rows 5 and 3 in 2026/2) against the same
+ * quarter of the prior year, restated (col-order-class-6 vs col-order-class-7). Two conditions, both needed (decision
+ * 0015): the margin moved by at least X basis points, and the move times this quarter's revenue is at least Z of total
+ * assets at the period end. X, Z, the denominator and the revenue floor come from the configuration (#69). The rank
+ * score only orders findings; it never adds or drops one.
  */
 export function detectGrossMarginDeviation(
   filing: ParsedFiling,
@@ -140,9 +143,16 @@ export function detectGrossMarginDeviation(
   company: CompanyClassification,
 ): SignalObject | null {
   if (!isRealSectorFiling(filing, config, company)[0]) return null;
-  const { min_three_month_revenue_tl: minRevenueTl, x_min_abs_delta_bps: minAbsDeltaBps } = config.s1_gross_margin;
+  const {
+    min_three_month_revenue_tl: minRevenueTl,
+    x_min_abs_delta_bps: minAbsDeltaBps,
+    z_min_share_of_denominator: minEffectShare,
+    denominator,
+  } = config.s1_gross_margin;
   // Rows by canonical item, not by number (#408): numbers shift between periods and variants.
   const rows = resolveRows(filing, defaultRowMaps());
+  const assets = canonicalFact(filing, rows, denominator, "col-order-class-4");
+  if (!assets || assets.normalized_value_tl <= 0n) return null; // no denominator: the second condition is unknown
   for (const role of INCOME_ROLES) {
     const get = (item: string, col: string) => canonicalFact(filing, rows, item, col, [role]);
     const revC = get("revenue", "col-order-class-6");
@@ -161,6 +171,10 @@ export function detectGrossMarginDeviation(
 
     const deltaBps = pyRound((marginC - marginP) * 10_000);
     if (Math.abs(deltaBps) < minAbsDeltaBps) return null;
+    // Signed, like the change: what the margin change is worth on this quarter's revenue.
+    const effectTl = (marginC - marginP) * Number(revC.normalized_value_tl);
+    const effectShare = effectTl / Number(assets.normalized_value_tl);
+    if (Math.abs(effectShare) < minEffectShare) return null;
 
     return {
       signal_id: `sig_${filing.year}_${filing.quarter}_${filing.company_code}_gross_margin_deviation`,
@@ -177,12 +191,16 @@ export function detectGrossMarginDeviation(
         delta_bps: deltaBps,
         current_q_revenue_tl: revC.normalized_value_tl,
         prior_year_q_revenue_restated_tl: revP.normalized_value_tl,
+        margin_effect_tl: BigInt(pyRound(effectTl)),
+        total_assets_tl: assets.normalized_value_tl,
+        effect_share_of_total_assets: pyRound(effectShare, 6),
       },
       evidence_chain: [
         evidence("commercial_gross_profit_current_q", gpC),
         evidence("revenue_current_q", revC),
         evidence("commercial_gross_profit_prior_year_q_restated", gpP),
         evidence("revenue_prior_year_q_restated", revP),
+        evidence("total_assets", assets),
       ],
       formula: "commercial_gross_profit (row-5) / revenue (row-3) [col-6 vs col-7]",
       calculation: {
@@ -218,6 +236,21 @@ export function detectGrossMarginDeviation(
             label: "Değişim (baz puan)",
             formula: "(margin_q - margin_q_prior) * 10000",
             result: String(deltaBps),
+          },
+          // The second condition: (margin_q - margin_q_prior) * revenue_q, written over the filed amounts because the
+          // margins above are rounded.
+          {
+            id: "margin_effect",
+            label: "Marj değişiminin TL etkisi",
+            formula: "gross_profit_q - gross_profit_q_prior / revenue_q_prior * revenue_q",
+            result: String(pyRound(effectTl)),
+          },
+          { id: "total_assets", label: "Toplam varlıklar, dönem sonu", value: readValue(filing, assets) },
+          {
+            id: "effect_share",
+            label: "Etkinin toplam varlıklara oranı",
+            formula: "margin_effect / total_assets",
+            result: pyRound(effectShare, 6).toFixed(6),
           },
         ],
       },

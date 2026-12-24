@@ -66,7 +66,7 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
     expect((await call(`/findings/${ID}`)).body.title).toBe(documentedExample().title as string);
   });
 
-  test("the four inputs carry their full source: golden row, column and shown value", async () => {
+  test("the five inputs carry their full source: golden row, column and shown value", async () => {
     const { body } = await call(`/findings/${ID}`);
     // Every input read from the filing is an "ok" value with a source; a value without one fails here.
     const inputs = body.calculation.steps.flatMap((s) =>
@@ -79,6 +79,7 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
       ["revenue_q", "general_role_310003-row-3", "col-order-class-6", "879.599.263"],
       ["gross_profit_q_prior", "general_role_310003-row-5", "col-order-class-7", "330.145.727"],
       ["revenue_q_prior", "general_role_310003-row-3", "col-order-class-7", "694.991.758"],
+      ["total_assets", "general_role_210015-row-129", "col-order-class-4", "14.795.418.421"],
     ]);
     for (const s of inputs) {
       expect(s.source.report).toEqual({ year: 2026, quarter: 2, consolidation: "consolidated" });
@@ -88,18 +89,29 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
 
   test("thresholds are those of the finding's config version, not the file on disk", async () => {
     const changed = { ...CONFIG, version: "2026-12-01" } as typeof CONFIG;
-    changed.s1_gross_margin = { ...CONFIG.s1_gross_margin, x_min_abs_delta_bps: 1500 };
+    changed.s1_gross_margin = {
+      ...CONFIG.s1_gross_margin,
+      x_min_abs_delta_bps: 1500,
+      z_min_share_of_denominator: 0.015,
+    };
     await prepareFindingsConfig(db, { config: changed, now: NOW });
     const s1 = detectGrossMarginDeviation(katmrFromGolden(), changed, MANUFACTURING) as SignalObject;
     await writeFindings(db, [1651411], [s1], { configVersion: changed.version, now: NOW });
     const later = createApp({ routes: [findingRoutes(db, { configVersion: changed.version })] });
     const body = (await (await later.request(`/v1/findings/${ID}`)).json()) as FindingDetail;
     expect(body.config_version).toBe("2026-12-01");
-    expect(body.thresholds).toEqual({ min_revenue_try: "100000000", min_abs_change_bps: 1500 });
+    expect(body.thresholds).toEqual({
+      min_revenue_try: "100000000",
+      min_abs_change_bps: 1500,
+      min_effect_share: 0.015,
+      effect_denominator: "total_assets",
+    });
     // The route for the first version still answers with its own thresholds.
     expect((await call(`/findings/${ID}`)).body.thresholds).toEqual({
       min_revenue_try: "100000000",
       min_abs_change_bps: 1000,
+      min_effect_share: 0.01,
+      effect_denominator: "total_assets",
     });
     await rows(db, "DELETE FROM findings WHERE config_version = '2026-12-01'");
   });
