@@ -9,7 +9,7 @@
  * with an asset's decrease and a liability's increase as positive amounts. What the filing's own lines do not explain
  * is reported as the remainder, without a guess at its cause (acquisitions, exchange rates, reclassifications).
  *
- * Which line belongs to which item, measured on the 654 indirect cash flow statements of 2026/2:
+ * Which line belongs to which item, measured on the 662 indirect cash flow statements of 2026/2:
  *
  * - The impairment of receivables (row 9) and of inventories (row 11) name their item, and are attributed to it.
  * - The two deferred financing lines (rows 34 and 35) do not tell reliably. Row 34 is about purchases on credit and row
