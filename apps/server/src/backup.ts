@@ -9,12 +9,15 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -73,7 +76,20 @@ export interface RestoreSummary {
   rebuild: RebuildSummary;
 }
 
-const sha256File = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const HASH_CHUNK_BYTES = 8 * 1024 * 1024;
+
+/** SHA-256 of a file, read in chunks: an archive can be larger than the memory (#504). */
+export function sha256File(path: string, chunkBytes = HASH_CHUNK_BYTES): string {
+  const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(chunkBytes);
+  const fd = openSync(path, "r");
+  try {
+    for (let read = readSync(fd, buffer); read > 0; read = readSync(fd, buffer)) hash.update(buffer.subarray(0, read));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
 
 /** Whether `path` is `dir` or lies inside it. */
 function isWithin(path: string, dir: string): boolean {
