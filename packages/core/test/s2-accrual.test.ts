@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import type { VigilConfig } from "../src/config.ts";
 import { type ParsedFiling, parseKapXls } from "../src/parser.ts";
 import type { Step } from "../src/provenance.ts";
-import { type DivergenceContext, detectCashProfitQualityDivergence, ttmAccrualRatio } from "../src/signals.ts";
+import { detectCashProfitQualityDivergence, type FindingContext, ttmAccrualRatio } from "../src/signals.ts";
 import {
   accrualCase,
   CONFIG,
@@ -40,7 +40,7 @@ const withS2 = (s2: Partial<VigilConfig["s2_profit_cash"]>): VigilConfig => ({
   ...CONFIG,
   s2_profit_cash: { ...CONFIG.s2_profit_cash, ...s2 },
 });
-const detect = (c: { filing: ParsedFiling; context: DivergenceContext }, config = CONFIG) =>
+const detect = (c: { filing: ParsedFiling; context: FindingContext }, config = CONFIG) =>
   detectCashProfitQualityDivergence(c.filing, config, MANUFACTURING, c.context);
 const mn = (v: number) => BigInt(v) * 1_000_000n;
 
@@ -234,7 +234,7 @@ describe("not computable: no finding, and the reason names what is missing", () 
     cash: [mn(-150), mn(50), mn(80)],
     assets: [mn(1000), mn(900)],
   } satisfies Parameters<typeof accrualCase>[0];
-  const needs = (c: { filing: ParsedFiling; context: DivergenceContext }) => {
+  const needs = (c: { filing: ParsedFiling; context: FindingContext }) => {
     expect(detect(c)).toBeNull();
     const r = ttmAccrualRatio(c.filing, c.context);
     return r.status === "not_computable" ? [r.reason.code, r.reason.needs] : r.status;

@@ -8,7 +8,17 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ParsedFiling, ParsedFinancialFact } from "../src/parser.ts";
 import { detectCashProfitQualityDivergence, detectRestatementTripwire, type SignalObject } from "../src/signals.ts";
-import { accrualCase, CONFIG, fact, filing, GOLDEN_DIR, MANUFACTURING, periodFromLabel, readCsv } from "./helpers.ts";
+import {
+  accrualCase,
+  CONFIG,
+  fact,
+  filing,
+  GOLDEN_DIR,
+  MANUFACTURING,
+  NO_YEAR_END,
+  periodFromLabel,
+  readCsv,
+} from "./helpers.ts";
 
 const STATEMENTS: Record<string, ParsedFinancialFact["statement_type"]> = {
   balance_sheet: "BALANCE_SHEET",
@@ -112,7 +122,7 @@ describe("S2 by canonical item (AKENR 2026/2)", () => {
 
 describe("S3 by canonical item (BIOEN 2026/2)", () => {
   const bioen = fromGolden("BIOEN_1652232.csv");
-  const base = detectRestatementTripwire(bioen, CONFIG) as SignalObject;
+  const base = detectRestatementTripwire(bioen, CONFIG, NO_YEAR_END) as SignalObject;
   const assetsRow = (s: SignalObject) => s.evidence_chain[0]?.row_id ?? "";
 
   test("the golden filing has an S3 finding, on total assets", () => {
@@ -123,13 +133,13 @@ describe("S3 by canonical item (BIOEN 2026/2)", () => {
   });
 
   test("balance sheet rows moved down by 4: the same numbers, evidence on the new rows", () => {
-    const s = detectRestatementTripwire(shifted(bioen, "210015", 4), CONFIG) as SignalObject;
+    const s = detectRestatementTripwire(shifted(bioen, "210015", 4), CONFIG, NO_YEAR_END) as SignalObject;
     expect(s.summary_metrics).toEqual(base.summary_metrics);
     expect(ids(s)).toEqual(ids(base).map((id) => moved(id, "210015", 4)));
   });
 
   test("without total assets known to the maps, the first restated line is used, as documented", () => {
-    const s = detectRestatementTripwire(unknownLabels(bioen, "210015"), CONFIG) as SignalObject;
+    const s = detectRestatementTripwire(unknownLabels(bioen, "210015"), CONFIG, NO_YEAR_END) as SignalObject;
     const firstC6 = bioen.facts.find(
       (f) => f.statement_type === "BALANCE_SHEET" && f.column_class === "col-order-class-6" && f.raw_value !== 0n,
     );

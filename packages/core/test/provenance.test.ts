@@ -171,7 +171,7 @@ describe("S2 and S3 carry their inputs too", () => {
         bs(129, "col-order-class-5", "TOPLAM VARLIKLAR", 1_200n, prior),
       ],
     });
-    const sig = detectRestatementTripwire(f, CONFIG) as SignalObject;
+    const sig = detectRestatementTripwire(f, CONFIG, NO_YEAR_END) as SignalObject;
     expect(sig.calculation.steps.map((s) => s.id)).toEqual([
       "restated_4",
       "restated_129",
@@ -246,7 +246,7 @@ test.skipIf(!have)("on the 2026/2 files present, every input of every finding ha
     for (const sig of [
       detectGrossMarginDeviation(pf, CONFIG, MANUFACTURING),
       detectCashProfitQualityDivergence(pf, CONFIG, MANUFACTURING, NO_YEAR_END),
-      detectRestatementTripwire(pf, CONFIG),
+      detectRestatementTripwire(pf, CONFIG, NO_YEAR_END),
     ]) {
       for (const s of read(sig?.calculation.steps ?? [])) {
         expectComplete(s.value.source);
