@@ -62,7 +62,7 @@ interface CliResult {
 const findingKey = (finding: SampleFinding): string => `${finding.finding_id}:${finding.disclosure_id}`;
 
 describe("sample-findings CLI", () => {
-  const CONFIG_VERSION = "2026-11-01";
+  const CONFIG_VERSION = "2026-12-25";
   // A more realistic config that will pass parseConfig validation
   const TEST_CONFIG = {
     version: CONFIG_VERSION,
@@ -77,8 +77,8 @@ describe("sample-findings CLI", () => {
       min_three_month_revenue_tl: 100000000,
     },
     s2_profit_cash: {
-      min_net_profit_ytd_tl: 100000000,
-      max_operating_cash_flow_ytd_tl: -100000000,
+      min_accrual_ratio: 0.075,
+      min_revenue_ytd_tl: 100000000,
     },
   };
   const TEST_CONFIG_TEXT = JSON.stringify(TEST_CONFIG);

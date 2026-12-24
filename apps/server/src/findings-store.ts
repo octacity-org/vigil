@@ -5,7 +5,8 @@
  *
  * Names follow `docs/API.md` ("Finding"): `rule` is `gross_margin_change` (S1), `profit_cash_divergence` (S2) or
  * `restated_comparatives` (S3); internal codes do not leave the server. `size` is the change a list sorts by: S1 in
- * basis points, S2 in TL (profit minus operating cash flow), S3 as the number of restated balance sheet lines.
+ * basis points, S2 in TL (twelve months' profit minus operating cash flow; ranked by the accrual ratio, decision 0018),
+ * S3 as the number of restated balance sheet lines.
  *
  * Each finding's calculation is stored with it (#186): `finding_steps` and `finding_inputs` hold every step and every
  * value read from a filing with its source (#72), so the finding can be recomputed from the database alone and the card
@@ -18,7 +19,7 @@ export type Rule = "gross_margin_change" | "profit_cash_divergence" | "restated_
 
 const RULES: Record<SignalObject["signal_type"], { rule: Rule; size: string; unit: "bps" | "TRY" | "count" }> = {
   GROSS_MARGIN_DEVIATION: { rule: "gross_margin_change", size: "delta_bps", unit: "bps" },
-  CASH_PROFIT_QUALITY_DIVERGENCE: { rule: "profit_cash_divergence", size: "profit_minus_ocf_gap_tl", unit: "TRY" },
+  CASH_PROFIT_QUALITY_DIVERGENCE: { rule: "profit_cash_divergence", size: "profit_minus_ocf_ttm_tl", unit: "TRY" },
   RETROSPECTIVE_RESTATEMENT_TRIPWIRE: {
     rule: "restated_comparatives",
     size: "restated_balance_sheet_line_count",

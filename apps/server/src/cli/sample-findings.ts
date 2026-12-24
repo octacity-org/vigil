@@ -19,8 +19,8 @@ import { CURRENT_VERSION } from "../migrate.ts";
 
 const SAMPLE_SIZE = 50;
 const ALGORITHM = "sha256-priority-v1";
-const DEFAULT_CONFIG_VERSION = "2026-11-01";
-const DEFAULT_SEED = "vigil-50-2026-11-01-round-1";
+const DEFAULT_CONFIG_VERSION = "2026-12-25";
+const DEFAULT_SEED = "vigil-50-2026-12-25-round-1";
 const CSV_HEADER = ["finding_id", "disclosure_id", "finding_type", "answer", "reason", "note"] as const;
 const RULE_TYPES: Record<Rule, "S1" | "S2" | "S3"> = {
   gross_margin_change: "S1",

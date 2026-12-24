@@ -732,13 +732,20 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
   return out;
 }
 
+/** The shipped CPI series, read once. */
+export function shippedCpiSeries(): CpiSeries {
+  shippedCpi ??= readCpiFile(CPI_FILE);
+  return shippedCpi;
+}
+let shippedCpi: CpiSeries | null = null;
+
 /** Latest loaded version for the same company and consolidation, in API version order. */
-async function latestReport(
+export async function latestReportId(
   db: Database,
-  report: ReportCells,
+  report: { company_code: string; consolidation_type: string },
   year: number,
   quarter: number,
-): Promise<ReportCells | null> {
+): Promise<number | null> {
   const [r] = await rows(
     db,
     `SELECT disclosure_id FROM reports
@@ -746,7 +753,12 @@ async function latestReport(
      ORDER BY published_at DESC NULLS LAST, disclosure_id DESC LIMIT 1`,
     [report.company_code, report.consolidation_type, year, quarter],
   );
-  return r === undefined ? null : readReportCells(db, Number(r.disclosure_id));
+  return r === undefined ? null : Number(r.disclosure_id);
+}
+
+async function latestReport(db: Database, report: ReportCells, year: number, quarter: number) {
+  const id = await latestReportId(db, report, year, quarter);
+  return id === null ? null : readReportCells(db, id);
 }
 
 async function balanceSheetComplete(db: Database, disclosureId: number): Promise<boolean> {
@@ -759,8 +771,6 @@ async function balanceSheetComplete(db: Database, disclosureId: number): Promise
   return Number(r?.n) === 0;
 }
 
-let shippedCpi: CpiSeries | null = null;
-
 export interface RefreshOptions {
   /** The CPI series; defaults to the one that ships with Vigil. */
   cpi?: CpiSeries;
@@ -771,12 +781,11 @@ export interface RefreshOptions {
 export async function computeAndStore(db: Database, disclosureId: number, options: RefreshOptions = {}) {
   const report = await readReportCells(db, disclosureId);
   if (report === null) return false;
-  shippedCpi ??= options.cpi === undefined ? readCpiFile(CPI_FILE) : null;
   const metrics = computeReportMetrics(report, {
     priorYearEnd: await latestReport(db, report, report.year - 1, 4),
     previousQuarter: report.quarter > 1 ? await latestReport(db, report, report.year, report.quarter - 1) : null,
     priorYearQuarter3: report.quarter === 4 ? await latestReport(db, report, report.year - 1, 3) : null,
-    cpi: options.cpi ?? (shippedCpi as CpiSeries),
+    cpi: options.cpi ?? shippedCpiSeries(),
     balanceSheetComplete: await balanceSheetComplete(db, disclosureId),
   });
   await writeMetrics(db, report, metrics, { computedAt: options.computedAt });

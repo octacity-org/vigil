@@ -50,8 +50,7 @@ const s2 = (id = 9_000_001) =>
   signal("CASH_PROFIT_QUALITY_DIVERGENCE", id, {
     net_profit_ytd_tl: 250_000_000n,
     operating_cash_flow_ytd_tl: -150_000_000n,
-    profit_minus_ocf_gap_tl: 400_000_000n,
-    profit_driven_by_non_cash_monetary_gain: false,
+    profit_minus_ocf_ttm_tl: 400_000_000n,
   });
 const s3 = (id = 9_000_001) =>
   signal("RETROSPECTIVE_RESTATEMENT_TRIPWIRE", id, {

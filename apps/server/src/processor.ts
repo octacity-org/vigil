@@ -118,12 +118,16 @@ export function loadInto(db: Database, options: RefreshOptions & FindingsRefresh
         throw e;
       }
       await loadFiling(db, report.filing, { checks: report.checks });
-      await refreshMetrics(db, report.filing.disclosure_id, options);
-      await computeAndStoreFindings(db, report.filing.disclosure_id, { ...options, config, storeConfig: false });
+      const refreshed = await refreshMetrics(db, report.filing.disclosure_id, options);
+      // S2 of a later report uses this one when it is a year end (decision 0018).
+      for (const id of new Set([report.filing.disclosure_id, ...refreshed])) {
+        await computeAndStoreFindings(db, id, { ...options, config, storeConfig: false });
+      }
     } else if (report.file !== null) {
       const removed = await periodOf(db, report.file.disclosure_id);
       if (await removeReport(db, report.file.disclosure_id)) {
-        await refreshMetrics(db, report.file.disclosure_id, { ...options, removed });
+        const refreshed = await refreshMetrics(db, report.file.disclosure_id, { ...options, removed });
+        for (const id of refreshed) await computeAndStoreFindings(db, id, options);
       }
     }
   };
