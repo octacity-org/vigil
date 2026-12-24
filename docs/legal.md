@@ -88,15 +88,22 @@ Vigil ships TÜİK's monthly CPI general index (`apps/server/reference/cpi-tr.cs
 
 Used by the LLM advice-language filter (#88) and in UI review.
 
+How a phrase matches (#495):
+
+- A phrase marked `*` may take suffixes: any letters, optionally after an apostrophe, may follow its last word. `hedef fiyat*` catches *hedef fiyatı* and *hedef fiyat'ı*; `kaçın*` catches *kaçının* and *kaçınılmalı*; `avoid*` catches *avoided* and *avoiding*.
+- An unmarked phrase matches whole words only. The short verbs `al`, `sat`, `tut` stay whole-word so *alacak, satış, tutar, holding* pass; their directive forms are listed one by one (*alın, satın, tutun*).
+- Ordinary wording that contains a listed phrase is allowed: satın alma\*, satın alım\*, satın alan\*, satın aldı\*, satın alınan\*, satın alınma\*, satın alındı\*, sinyalizasyon\*, tehlikeli atık\*, tehlikeli madde\*, kaçınılmaz\*.
+- Conjugated verbs (*düşer, yükselir, öneririz, kazandırır*) stay whole-word so neutral forms such as *yükseldi* or *düşerek* pass.
+
 | Turkish | English |
 |---|---|
-| al, sat, tut, alım fırsatı, satış fırsatı | buy, sell, hold, buying opportunity |
-| hedef fiyat, potansiyel getiri, prim yapar, düşer/yükselir (fiyat için) | target price, upside, will rise/fall |
-| ucuz, pahalı, iskontolu, değerinin altında | cheap, expensive, undervalued, overvalued |
-| tavsiye ederiz, öneririz, portföye ekleyin | we recommend, add to portfolio |
-| riskli hisse, tehlike, kırmızı alarm, kaçının | risky stock, danger, red flag, avoid |
-| sinyal (kullanıcıya dönük metinde) | trading signal |
-| güvenli liman, kazandırır | safe haven, will make money |
+| al, sat, tut, alın, satın, tutun, alım fırsat\*, satış fırsat\* | buy, sell, hold, buying opportunity, buying opportunities |
+| hedef fiyat\*, potansiyel getiri\*, prim yapar, düşer/yükselir (fiyat için) | target price\*, upside\*, will rise/fall |
+| ucuz\*, pahalı\*, iskontolu\*, değerinin altında | cheap\*, expensive, undervalued, overvalued |
+| tavsiye ederiz, öneririz, portföye ekleyin | we recommend\*, add to portfolio |
+| riskli hisse\*, tehlike\*, kırmızı alarm\*, kaçın\* | risky stock\*, danger\*, red flag\*, avoid\* |
+| sinyal\* (kullanıcıya dönük metinde) | trading signal\* |
+| güvenli liman\*, kazandırır | safe haven\*, will make money |
 
 ## Sources
 

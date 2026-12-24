@@ -2,11 +2,18 @@
  * The investment-advice language filter (#88), tested apart from its author (CONTRIBUTING rule 5).
  *
  * Neutral sentences are the kind Vigil writes about a finding (wireframes, `docs/VIGIL.md` §7): they must pass.
- * Forbidden phrases from `docs/legal.md` §4 must be caught however they are cased or spaced. Inflected Turkish forms
- * ("hedef fiyatı", "sinyaller") are not caught yet; that is #495, so nothing here pins it either way.
+ * Forbidden phrases from `docs/legal.md` §4 must be caught however they are cased or spaced. So must their
+ * inflected forms (#495): Turkish adds suffixes, and the examples below are the ones that got through before.
  */
 import { describe, expect, test } from "bun:test";
-import { AdviceFilterError, checkInvestmentAdvice, generateWithoutAdvice } from "../src/advice-filter.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  AdviceFilterError,
+  checkInvestmentAdvice,
+  generateWithoutAdvice,
+  NEUTRAL_PHRASES,
+} from "../src/advice-filter.ts";
 
 const blocked = (text: string) => {
   const r = checkInvestmentAdvice(text);
@@ -71,6 +78,42 @@ describe("forbidden phrases are caught however they are written", () => {
         expect.objectContaining({ phrase: "we recommend", language: "en", matchedText: "we recommend" }),
       ]),
     );
+  });
+});
+
+describe("inflected forms (#495)", () => {
+  test.each([
+    ["Hedef fiyatı 50 TL.", "hedef fiyat"],
+    ["Hisse ucuza işlem görüyor.", "ucuz"],
+    ["Sinyaller güçlü.", "sinyal"],
+    ["Potansiyel getirisi yüksek.", "potansiyel getiri"],
+    ["Bu hisseden kaçınılmalı.", "kaçın"],
+    ["Hisse pahalılaştı.", "pahalı"],
+    ["Hisseyi satın.", "satın"],
+    ["Hisseyi hemen satın alın.", "alın"],
+    ["We recommended it.", "we recommend"],
+    ["Investors avoided it.", "avoid"],
+  ])("%s", (text, phrase) => expect(blocked(text)).toContain(phrase));
+
+  test.each([
+    "Bağlı ortaklık satın alma bedeli 12 mn TL.",
+    "Satın alınan maddi duran varlıklar arttı.",
+    "Sinyalizasyon projelerinden hasılat yükseldi.",
+    "Tehlikeli atık bertaraf giderleri arttı.",
+    "Alınan krediler ve alınan avanslar azaldı.",
+    "Satışlar ve satış iadeleri; tutarlar bin TL'dir.",
+    "Threshold, household, unavoidable delays",
+  ])("ordinary wording passes: %s", (text) => expect(blocked(text)).toEqual([]));
+
+  test("a neutral phrase does not hide a forbidden one next to it", () => {
+    expect(blocked("Satın alma bedeli açıklandı, hisse ucuz.")).toEqual(["ucuz"]);
+    expect(blocked("Sinyalizasyon şirketi için al sinyali.")).toEqual(["al", "sinyal"]);
+  });
+
+  test("the neutral list is the one in docs/legal.md", () => {
+    const legal = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "legal.md"), "utf8");
+    const line = /^- Ordinary wording[^:]*allowed: (.*)\.$/m.exec(legal.replaceAll("\r\n", "\n"))?.[1] ?? "";
+    expect(line.replaceAll("\\*", "*").split(", ").sort()).toEqual([...NEUTRAL_PHRASES].sort());
   });
 });
 
