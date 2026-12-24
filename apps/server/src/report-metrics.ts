@@ -20,8 +20,9 @@
  * | `accrual_ratio` | cumulative | (59 − cash flow 2) / average of 129 now and at the previous year end |
  * | `ebitda_a_ttm`, `net_debt_to_ebitda` | TTM | EBITDA A with the previous year-end report, CPI-adjusted (#93) |
  *
- * Quarterly flows use the preceding quarter's cumulative figures. Q4 comparisons also use last year's Q3 and Q4,
- * and interim TTM metrics use last year's Q4. Corrections and removals refresh all these dependent reports.
+ * Quarterly flows use the preceding quarter's cumulative figures. Last year's Q4 comes from the comparative columns of
+ * the same two reports (#516), and interim TTM metrics use last year's Q4. Corrections and removals refresh all these
+ * dependent reports.
  *
  * Templates other than the general and holding ones (banks, insurance, finance) have none of these rows: their metrics
  * are stored as "not applicable".
@@ -55,6 +56,7 @@ import {
   quickRatio,
   type Result,
   restatesForInflation,
+  samePresentation,
   type ThreeMonth,
   threeMonthFlow,
   ttmFlow,
@@ -139,12 +141,16 @@ export async function readReportCells(db: Database, disclosureId: number): Promi
 
 /** The balances that say whether the company restates for inflation (`PRICE_BASIS_ITEMS`: rows 129, 296 and 4). */
 function balances(report: ReportCells): BalanceAt[] {
-  return [129, 296, 4].flatMap((row) =>
+  return (
+    [
+      [129, "total_assets"],
+      [296, "total_equity"],
+      [4, "cash_and_equivalents"],
+    ] as const
+  ).flatMap(([row, item]) =>
     [CURRENT, PRIOR].flatMap((column) => {
       const c = report.cells.get(key(BALANCE_SHEET, row, column));
-      return c === undefined
-        ? []
-        : [{ item: String(row), date: c.period_end, value: c.value, unit: report.scale_multiplier }];
+      return c === undefined ? [] : [{ item, date: c.period_end, value: c.value, unit: report.scale_multiplier }];
     }),
   );
 }
@@ -162,10 +168,9 @@ interface Read {
 }
 
 export interface MetricContext {
-  /** Previous year end for TTM and the Q4 comparison. */
+  /** Previous year end, for the TTM of an interim report. */
   priorYearEnd: ReportCells | null;
   previousQuarter?: ReportCells | null;
-  priorYearQuarter3?: ReportCells | null;
   cpi: CpiSeries;
   /**
    * The balance sheet passed the reconciliation checks: then a borrowing row left empty counts as no borrowings
@@ -202,6 +207,12 @@ interface QuarterFlow {
   flow?: ThreeMonth;
 }
 
+/** The year to date a report covers, from its income statement. */
+function currentPeriod(report: ReportCells, role: string | undefined): { start: IsoDate; end: IsoDate } | null {
+  const c = role === undefined ? undefined : report.cells.get(key(role, 3, CURRENT));
+  return c?.period_start && c.period_end ? { start: c.period_start, end: c.period_end } : null;
+}
+
 /** Choose the income column once for all rows. An empty cell in a reported column stays missing. */
 function quarterReader(
   report: ReportCells,
@@ -214,13 +225,13 @@ function quarterReader(
     .filter(([k, c]) => k.startsWith(`${role}|`) && c.period_type === "Q_STANDALONE" && c.period_end === end)
     .map(([, c]) => c)
     .sort((a, b) => a.ref.column_class.localeCompare(b.ref.column_class))[0];
-  // For the previous Q4, both cumulative cells must come from that year's filings in their own prices.
-  const usePriorEnd = priorYear && !standalone && report.quarter === 4;
-  const current = usePriorEnd ? context.priorYearEnd : report;
-  const previous = (priorYear ? context.priorYearQuarter3 : context.previousQuarter) ?? null;
-  const currentRole = usePriorEnd ? incomeRole(current) : role;
+  // Last year's Q4 comes from the comparative columns of this year's two reports, as in S1 (#507, #516): both show it
+  // in this year's presentation and in their own prices, so this year's factor applies.
+  const comparative = priorYear && !standalone && report.quarter === 4;
+  const cumulative = comparative ? PRIOR : CURRENT;
+  const previous = context.previousQuarter ?? null;
   const previousRole = incomeRole(previous);
-  const cpi = current ? cpiBetween(current, previous, context.cpi) : context.cpi;
+  const cpi = cpiBetween(report, previous, context.cpi);
   const suffix = priorYear ? ":prior_year" : "";
   return (row: number, name: string): QuarterFlow => {
     const code = `${name}:three_month${suffix}`;
@@ -231,15 +242,8 @@ function quarterReader(
     if (priorYear && !reported && report.quarter !== 4) {
       return { code, result: notComputable("missing_input", `${end} tarihli 3 aylık sütun yok.`, [code]), inputs: [] };
     }
-    if (!current) {
-      return {
-        code,
-        result: notComputable("missing_input", `${end} tarihli önceki yıl sonu raporu yok.`, [currentName]),
-        inputs: [],
-      };
-    }
-    const column = reported?.ref.column_class ?? CURRENT;
-    const cell = current.cells.get(key(cashFlow ? CASH_FLOW : (currentRole ?? ""), row, column));
+    const column = reported?.ref.column_class ?? cumulative;
+    const cell = report.cells.get(key(cashFlow ? CASH_FLOW : (role ?? ""), row, column));
     if (!cell) {
       return {
         code,
@@ -258,7 +262,7 @@ function quarterReader(
     const direct = monthsCovered({ start, end }) === 3;
     const prev = direct
       ? undefined
-      : previous?.cells.get(key(cashFlow ? CASH_FLOW : (previousRole ?? ""), row, CURRENT));
+      : previous?.cells.get(key(cashFlow ? CASH_FLOW : (previousRole ?? ""), row, cumulative));
     const inputs = direct
       ? [tl(readCell(cell, code))]
       : [tl(readCell(cell, currentName)), tl(readCell(prev, previousName))];
@@ -276,14 +280,24 @@ function quarterReader(
         inputs,
       };
     }
+    // The factor is between the two reports' own period ends, also for their comparative columns.
+    const own = comparative ? currentPeriod(report, role) : { start, end };
+    const ownPrevious = comparative && prev && previous ? currentPeriod(previous, previousRole)?.end : prev?.period_end;
     const flow = threeMonthFlow({
       name,
-      period: { start, end },
+      period: own ?? { start, end },
       current: cell.value,
       previous: prev?.value,
-      previousEnd: prev?.period_end,
+      previousEnd: ownPrevious,
       cpi,
     });
+    if (comparative && flow.status === "ok" && previous) {
+      if (!samePresentation(balances(report), balances(previous), flow.value.cpi_factor)) {
+        const message =
+          "Geçen yılın rakamları 9 aylık ve yıl sonu raporu arasında yeniden düzenlenmiş; 4. çeyrek türetilemez.";
+        return { code, result: notComputable("period_mismatch", message, [previousName]), inputs };
+      }
+    }
     if (flow.status === "not_computable" && priorYear) {
       // Match the stored input codes without changing date-specific CPI needs.
       const { code: reason, message, needs } = flow.reason;
@@ -811,9 +825,8 @@ export async function computeAndStore(db: Database, disclosureId: number, option
   const report = await readReportCells(db, disclosureId);
   if (report === null) return false;
   const metrics = computeReportMetrics(report, {
-    priorYearEnd: await latestReport(db, report, report.year - 1, 4),
+    priorYearEnd: report.quarter === 4 ? null : await latestReport(db, report, report.year - 1, 4),
     previousQuarter: report.quarter > 1 ? await latestReport(db, report, report.year, report.quarter - 1) : null,
-    priorYearQuarter3: report.quarter === 4 ? await latestReport(db, report, report.year - 1, 3) : null,
     cpi: options.cpi ?? shippedCpiSeries(),
     balanceSheetComplete: await balanceSheetComplete(db, disclosureId),
   });
@@ -821,7 +834,7 @@ export async function computeAndStore(db: Database, disclosureId: number, option
   return true;
 }
 
-/** Reports that may use this period for quarterly flows, a prior Q4 comparison or TTM. */
+/** Reports that may use this period: the next quarter's flows, and next year's TTM and findings (S2, S3). */
 async function dependents(
   db: Database,
   period: { company_code: string; consolidation_type: string; year: number; quarter: number },
@@ -832,7 +845,7 @@ async function dependents(
       `SELECT disclosure_id FROM reports
        WHERE company_code = $1 AND consolidation_type = $2 AND (
          (year = $3 AND quarter = $4 + 1 AND $4 < 4) OR
-         (year = $3 + 1 AND (($4 = 3 AND quarter = 4) OR ($4 = 4 AND quarter <= 4)))
+         (year = $3 + 1 AND $4 = 4)
        ) ORDER BY disclosure_id`,
       [period.company_code, period.consolidation_type, period.year, period.quarter],
     )

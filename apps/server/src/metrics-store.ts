@@ -13,7 +13,7 @@ export type MetricUnit = "TRY" | "ratio" | "bps" | "days" | "count";
 export type PeriodType = "point_in_time" | "cumulative" | "three_month" | "ttm";
 
 /** The version of the metric definitions in this release, as in the API's `definition.version`. */
-export const METRIC_DEFINITIONS_VERSION = "2026-11-01";
+export const METRIC_DEFINITIONS_VERSION = "2026-12-25";
 
 /** Where an input was read: one cell of a report. */
 export interface FactRef {

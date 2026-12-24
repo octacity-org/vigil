@@ -113,7 +113,7 @@ A metric is a value or the reason it cannot be computed (#65), so the UI can sho
 | `unit` | VARCHAR | `TRY`, `ratio`, `bps`, `days`, `count` |
 | `reason_code`, `reason_message`, `needs` | VARCHAR, VARCHAR, VARCHAR[] | Only when `not_computable`: the code (`missing_input`, `zero_denominator`, …), the Turkish message and the inputs that would make it computable (glossary codes) |
 | `formula` | VARCHAR | e.g. `gross_profit / revenue` |
-| `definition_version` | VARCHAR | Version of the metric definitions it was computed under (`2026-11-01` in this release) |
+| `definition_version` | VARCHAR | Version of the metric definitions it was computed under (`2026-12-25` in this release) |
 | `computed_at` | TIMESTAMP | UTC |
 | `derived` | BOOLEAN NOT NULL DEFAULT FALSE | True when a three-month metric uses at least one flow derived from cumulative figures (#357) |
 
@@ -133,8 +133,7 @@ Primary key: `(disclosure_id, metric_code, period_type, period_end)`. Checks: a 
   Templates without these rows (banks, insurance, finance) get each metric as `not_applicable`.
 - **Affected periods.** Loading, correcting or removing a report for year `Y` also recomputes dependent reports for the same company and consolidation. Each calculation uses the latest loaded disclosure for each input period (#204).
   - Q1–Q3 each trigger the next quarter in `Y` because three-month flows can depend on the previous quarter's cumulative figures.
-  - Q3 also triggers Q4 of `Y+1` for the prior-year gross margin comparison.
-  - Q4 triggers Q1–Q4 of `Y+1`. Q1–Q3 use the previous year end for TTM. Q4 uses it for the prior-year gross margin comparison and uses its own full year for TTM.
+  - Q4 triggers Q1–Q4 of `Y+1`: Q1–Q3 use the previous year end for TTM, and the findings of all four use it. A Q4 report's own metrics need only `Y+1`'s reports: its full year is the TTM, and last year's fourth quarter comes from the comparative columns of the year-end and nine-month reports (#516). That quarter is `not_computable` when last year was restated between the two.
 
   For example, using KATMR 2026/2 and 2025/4 gives TTM EBITDA A of 538,486,608 TL for 2026/2 (277,048,821 + 606,401,770 × CPI factor − 452,651,667).
 

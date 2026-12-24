@@ -10,13 +10,11 @@
  *
  * | Month | Index |   | Month | Index |
  * |---|---|---|---|---|
- * | 2024-09 | 79.358408 | | 2026-03 | 121.47 |
- * | 2024-12 | 84.334173 | | 2026-06 | 129.99 |
- * | 2025-09 | 105.780006 | | 2026-09 | 137.23 |
- * | 2025-12 | 110.386963 | | | |
+ * | 2025-09 | 105.780006 | | 2026-06 | 129.99 |
+ * | 2025-12 | 110.386963 | | 2026-09 | 137.23 |
+ * | 2026-03 | 121.47 | | | |
  *
  * Factors as reduced fractions:
- * - Q4 2024: 84334173 / 79358408
  * - Q4 2025: 110386963 / 105780006
  * - Q2 2026: 129.99 / 121.47 = 12999 / 12147 = 4333 / 4049 (divided by 3)
  * - Q3 2026: 137.23 / 129.99 = 13723 / 12999
@@ -99,14 +97,14 @@ function report(s: Spec): FixtureFiling {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// TSTDV: two year ends and their 9-month reports.
+// TSTDV: the 2025 year end and its 9-month report.
 //
-// Q4 2024 (factor 84334173 / 79358408). The 9-month amounts are multiples of the September index, so the adjusted
-// amounts are the same multiples of the December index:
-//   revenue      9M = 4 × 79,358,408 = 317,433,632  → 4 × 84,334,173 = 337,336,692
-//   gross profit 9M = 1 × 79,358,408 =  79,358,408  →                   84,334,173
-//   Q4 revenue 320,000,000 → 12M = 657,336,692
-//   Q4 gross profit 50,000,000 → 12M = 134,334,173
+// Q4 2024, from the comparative columns of the same two reports (#516), so with the same factor as Q4 2025. The
+// 9-month amounts are multiples of the September index, so the adjusted amounts are the same multiples of December's:
+//   revenue      9M = 4 × 105,780,006 = 423,120,024 → 4 × 110,386,963 = 441,547,852
+//   gross profit 9M = 1 × 105,780,006               →                   110,386,963
+//   Q4 revenue 320,000,000 → 12M = 761,547,852
+//   Q4 gross profit 50,000,000 → 12M = 160,386,963
 //   Q4 margin = 50 / 320 = 0.15625
 //
 // Q4 2025 (factor 110386963 / 105780006):
@@ -131,17 +129,18 @@ function report(s: Spec): FixtureFiling {
 //   EBITDA A = 100 − 10 − 20 − 5 + 15 = 80 million; EBITDA B = 70 + 15 = 85 million
 //
 // Change = (0.25 − 0.15625) × 10,000 = 937.5 bps exactly (both margins are binary fractions) → 938 (half to even).
-// The comparative columns (5 and 7) and the Q3 3-month columns hold unrelated amounts that must not be used.
+// The Q3 3-month columns hold unrelated amounts that must not be used, and so do 2024's own reports.
 // ---------------------------------------------------------------------------------------------------------------------
-const ID = { q3_2024: 8_357_001, q4_2024: 8_357_002, q3_2025: 8_357_003, q4_2025: 8_357_004, q4_2026: 8_357_005 };
+const ID = { q3_2024: 8_357_001, q4_2024: 8_357_002, q3_2025: 8_357_003, q4_2025: 8_357_004 };
 const junk = { 5: 7_777_777 };
 
+/** 2024's own reports: in the database, but not used. */
 const Q3_2024 = report({
   ticker: "TSTDV",
   id: ID.q3_2024,
   year: 2024,
   quarter: 3,
-  income: [line(3, { 4: 317_433_632, ...junk, 6: 1_000 }), line(31, { 4: 79_358_408, ...junk, 6: 900 })],
+  income: [line(3, { 4: 317_433_632, ...junk, 6: 1_000 }), line(31, { 4: 200_000_000, ...junk, 6: 900 })],
 });
 const Q4_2024 = report({
   ticker: "TSTDV",
@@ -156,8 +155,8 @@ const Q3_2025 = report({
   year: 2025,
   quarter: 3,
   income: [
-    line(3, { 4: 528_900_030, ...junk, 6: 1_000 }),
-    line(31, { 4: 158_670_009, ...junk, 6: 900 }),
+    line(3, { 4: 528_900_030, 5: 423_120_024, 6: 1_000, 7: 7_777_777 }),
+    line(31, { 4: 158_670_009, 5: 105_780_006, 6: 900, 7: 7_777_777 }),
     line(32, { 4: -17_630_001, 6: -1 }),
     line(33, { 4: -52_890_003, 6: -1 }),
     line(34, { 4: -35_260_002, 6: -1 }),
@@ -171,8 +170,8 @@ const Q4_2025 = report({
   year: 2025,
   quarter: 4,
   income: [
-    line(3, { 4: 951_934_815, ...junk }),
-    line(31, { 4: 265_580_445, ...junk }),
+    line(3, { 4: 951_934_815, 5: 761_547_852 }),
+    line(31, { 4: 265_580_445, 5: 160_386_963 }),
     line(32, { 4: -28_397_827 }),
     line(33, { 4: -75_193_482 }),
     line(34, { 4: -41_795_654 }),
@@ -180,15 +179,6 @@ const Q4_2025 = report({
   ],
   cash: [line(2, { 4: -123_580_445 }), line(7, { 4: 180_580_445 })],
 });
-/** Only its comparative margin matters: it is the Q4 2025 margin, derived from the 2025 filings. */
-const Q4_2026 = report({
-  ticker: "TSTDV",
-  id: ID.q4_2026,
-  year: 2026,
-  quarter: 4,
-  income: [line(3, { 4: 1_200_000_000 }), line(31, { 4: 300_000_000 })],
-});
-
 // ---------------------------------------------------------------------------------------------------------------------
 // TSTDW: Q1 to Q3 of 2026.
 //
@@ -292,6 +282,7 @@ const cellInputs = (m: Stored) =>
       i.source_column_class,
     ]);
 const C4 = "col-order-class-4";
+const C5 = "col-order-class-5";
 
 describe("Q4 gross margin with TÜİK CPI", () => {
   beforeEach(async () => {
@@ -312,32 +303,31 @@ describe("Q4 gross margin with TÜİK CPI", () => {
     ]);
   });
 
-  test("prior-year Q4: 0.15625, derived with 2024's own filings and CPI", async () => {
+  test("prior-year Q4: 0.15625, from the comparative columns of the 2025 reports", async () => {
     const m = await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31");
     expect(m).toMatchObject({ status: "ok", value: "0.15625", derived: true, period_start: "2024-10-01" });
-    expect(String(m?.formula)).toContain("84334173/79358408");
+    expect(String(m?.formula)).toContain("110386963/105780006");
     expect(cellInputs(m)).toEqual([
-      ["gross_profit:prior_year", "134334173", ID.q4_2024, 31, C4],
-      ["gross_profit:previous_year_to_date:prior_year", "79358408", ID.q3_2024, 31, C4],
-      ["revenue:prior_year", "657336692", ID.q4_2024, 3, C4],
-      ["revenue:previous_year_to_date:prior_year", "317433632", ID.q3_2024, 3, C4],
+      ["gross_profit:prior_year", "160386963", ID.q4_2025, 31, C5],
+      ["gross_profit:previous_year_to_date:prior_year", "105780006", ID.q3_2025, 31, C5],
+      ["revenue:prior_year", "761547852", ID.q4_2025, 3, C5],
+      ["revenue:previous_year_to_date:prior_year", "423120024", ID.q3_2025, 3, C5],
     ]);
   });
 
-  test("change: exactly 937.5 bps rounds half to even to 938, and names all four filings", async () => {
+  test("change: exactly 937.5 bps rounds half to even to 938, from the two reports", async () => {
     const m = await metric(ID.q4_2025, "gross_margin_change");
     expect(m).toMatchObject({ status: "ok", value: "938", unit: "bps", derived: true });
-    expect(String(m?.formula)).toContain("110386963/105780006");
-    expect(String(m?.formula)).toContain("84334173/79358408");
-    expect(cellInputs(m).map((i) => i[2])).toEqual([
-      ID.q4_2025,
-      ID.q3_2025,
-      ID.q4_2025,
-      ID.q3_2025,
-      ID.q4_2024,
-      ID.q3_2024,
-      ID.q4_2024,
-      ID.q3_2024,
+    expect(String(m?.formula)).not.toContain("84334173");
+    expect(cellInputs(m).map((i) => [i[2], i[4]])).toEqual([
+      ...[C4, C4].flatMap((c) => [
+        [ID.q4_2025, c],
+        [ID.q3_2025, c],
+      ]),
+      ...[C5, C5].flatMap((c) => [
+        [ID.q4_2025, c],
+        [ID.q3_2025, c],
+      ]),
     ]);
   });
 
@@ -355,17 +345,17 @@ describe("Q4 gross margin with TÜİK CPI", () => {
 });
 
 describe("a tie whose even neighbour is below", () => {
-  // Prior-year Q4 gross profit 70,000,000 → 12M = 70,000,000 + 84,334,173 = 154,334,173; margin 70 / 320 = 0.21875.
+  // Prior-year Q4 gross profit 70,000,000 → 12M = 70,000,000 + 110,386,963 = 180,386,963; margin 70 / 320 = 0.21875.
   // Change = (0.25 − 0.21875) × 10,000 = 312.5 bps exactly → 312 (half to even); rounding half up would give 313.
   test("change: exactly 312.5 bps rounds down to 312", async () => {
-    const q4_2024 = report({
+    const q4_2025 = report({
       ticker: "TSTDV",
-      id: ID.q4_2024,
-      year: 2024,
+      id: ID.q4_2025,
+      year: 2025,
       quarter: 4,
-      income: [line(3, { 4: 657_336_692, ...junk }), line(31, { 4: 154_334_173, ...junk })],
+      income: [line(3, { 4: 951_934_815, 5: 761_547_852 }), line(31, { 4: 265_580_445, 5: 180_386_963 })],
     });
-    await load(Q3_2024, q4_2024, Q3_2025, Q4_2025);
+    await load(Q3_2025, q4_2025);
     await refresh(ID.q4_2025);
     expect(await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31")).toMatchObject({
       value: "0.21875",
@@ -394,42 +384,56 @@ describe("a missing report is not computable, never 0 or NaN", () => {
     expect(needsOf(await metric(ID.q4_2025, "gross_margin", "three_month", "2025-12-31"))).toEqual(
       previous("gross_profit", "revenue"),
     );
-    expect(needsOf(await metric(ID.q4_2025, "gross_margin_change"))).toEqual(previous("gross_profit", "revenue"));
+    expect(needsOf(await metric(ID.q4_2025, "gross_margin_change"))).toEqual(
+      [
+        ...previous("gross_profit", "revenue"),
+        ...previous("gross_profit", "revenue").map((n) => `${n}:prior_year`),
+      ].sort(),
+    );
     expect(needsOf(await metric(ID.q4_2025, "ebitda_a"))).toEqual(
       previous("gross_profit", "g_and_a", "selling_expenses", "r_and_d", "d_and_a"),
     );
     expect(needsOf(await metric(ID.q4_2025, "ebitda_b"))).toEqual(previous("operating_profit", "d_and_a"));
     expect(needsOf(await metric(ID.q4_2025, "cfo"))).toEqual(previous("cfo"));
-    // The prior-year quarter has both of its filings and stays computable.
-    expect(await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31")).toMatchObject({ value: "0.15625" });
+    // Last year's quarter needs the same 9-month report; 2024's own reports do not stand in for it.
+    const prior = await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31");
+    expect(prior).toMatchObject({ status: "not_computable", value: null });
+    expect(needsOf(prior)).toEqual([
+      "gross_profit:previous_year_to_date:prior_year",
+      "revenue:previous_year_to_date:prior_year",
+    ]);
   });
 
-  for (const [name, present, missing, needs] of [
-    [
-      "the prior year's 9-month report",
-      Q4_2024,
-      "2024-09-30",
-      ["gross_profit:previous_year_to_date:prior_year", "revenue:previous_year_to_date:prior_year"],
-    ],
-    ["the prior year end", Q3_2024, "2024-12-31", ["gross_profit:prior_year", "revenue:prior_year"]],
-  ] as const) {
-    test(`without ${name}, only the prior-year margin and the change are not computable`, async () => {
-      await load(present, Q3_2025, Q4_2025);
-      await refresh(ID.q4_2025);
-      expect(await metric(ID.q4_2025, "gross_margin", "three_month", "2025-12-31")).toMatchObject({
-        status: "ok",
-        value: "0.25",
-        derived: true,
-      });
-      const prior = await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31");
-      const change = await metric(ID.q4_2025, "gross_margin_change");
-      for (const m of [prior, change]) {
-        expect(m).toMatchObject({ status: "not_computable", value: null, derived: false });
-        expect(String(m?.reason_message)).toContain(missing);
-        expect(needsOf(m)).toEqual([...needs]);
-      }
+  test("last year restated between the two reports: its quarter and the change are not computable", async () => {
+    // Total assets at 31.12.2024: 1,000 mn in the 9-month report, so 1,043.6 mn is expected in the year end, not 900.
+    const assets = (f: FixtureFiling, opening: number): FixtureFiling => ({
+      ...f,
+      tables: [
+        {
+          role: "210015",
+          headers: [`Cari Dönem <br>${f.quarter === 3 ? "30.09" : "31.12"}.2025`, "Önceki Dönem <br>31.12.2024"],
+          rows: [{ row: 129, label: "TOPLAM VARLIKLAR", values: { 4: 2_000_000_000, 5: opening } }],
+        },
+        ...f.tables,
+      ],
     });
-  }
+    const result = async (opening: number) => {
+      await load(assets(Q3_2025, 1_000_000_000), assets(Q4_2025, opening));
+      await refresh(ID.q4_2025);
+      return [
+        await metric(ID.q4_2025, "gross_margin", "three_month", "2025-12-31"),
+        await metric(ID.q4_2025, "gross_margin", "three_month", "2024-12-31"),
+        await metric(ID.q4_2025, "gross_margin_change"),
+      ];
+    };
+    const [now, prior, change] = await result(900_000_000);
+    expect(now).toMatchObject({ status: "ok", value: "0.25" });
+    expect(prior).toMatchObject({ status: "not_computable", value: null });
+    expect(String(prior?.reason_message)).toContain("yeniden düzenlenmiş");
+    expect(change).toMatchObject({ status: "not_computable", value: null });
+    // 1,000,000,000 × 110386963 / 105780006 = 1,043,552,247: the same presentation.
+    expect((await result(1_043_552_247))[2]).toMatchObject({ status: "ok", value: "938" });
+  });
 });
 
 describe("Q1 to Q3: reported columns first, cumulative statements derived", () => {
@@ -555,22 +559,18 @@ describe("KATMR 2026/2 from the golden file", () => {
 });
 
 describe("dependent reports are recomputed", () => {
-  test("a 9-month report loaded late updates its year end and the next year end's comparative", async () => {
-    await load(Q4_2025, Q4_2026);
+  test("a 9-month report loaded late updates its year end, for both years", async () => {
+    await load(Q4_2025);
     await refresh(ID.q4_2025);
-    await refresh(ID.q4_2026);
-    const current = () => metric(ID.q4_2025, "gross_margin", "three_month", "2025-12-31");
-    const comparative = () => metric(ID.q4_2026, "gross_margin", "three_month", "2025-12-31");
-    expect(await current()).toMatchObject({ status: "not_computable", value: null });
-    expect(await comparative()).toMatchObject({ status: "not_computable", value: null });
+    const at = (end: string) => metric(ID.q4_2025, "gross_margin", "three_month", end);
+    expect(await at("2025-12-31")).toMatchObject({ status: "not_computable", value: null });
+    expect(await at("2024-12-31")).toMatchObject({ status: "not_computable", value: null });
 
     await load(Q3_2025);
-    expect(await refresh(ID.q3_2025)).toEqual([ID.q3_2025, ID.q4_2025, ID.q4_2026]);
-    expect(await current()).toMatchObject({ value: "0.25", derived: true });
-    expect(await comparative()).toMatchObject({ value: "0.25", derived: true });
+    expect(await refresh(ID.q3_2025)).toEqual([ID.q3_2025, ID.q4_2025]);
+    expect(await at("2025-12-31")).toMatchObject({ value: "0.25", derived: true });
+    expect(await at("2024-12-31")).toMatchObject({ value: "0.15625", derived: true });
     expect(await metric(ID.q4_2025, "cfo")).toMatchObject({ value: "42000000", derived: true });
-    // 2026's own 9-month report is still missing.
-    expect(await metric(ID.q4_2026, "gross_margin_change")).toMatchObject({ status: "not_computable" });
   });
 
   test("an unconsolidated 9-month report does not feed or refresh consolidated year ends", async () => {
