@@ -13,8 +13,9 @@ import {
   type ParsedFiling,
   parseKapXls,
   pyRound,
+  ttmAccrualRatio,
 } from "../src/index.ts";
-import { CONFIG, GOLDEN_DIR, MANUFACTURING, RAW_DIR, rawFile, readCsv } from "./helpers.ts";
+import { CONFIG, GOLDEN_DIR, MANUFACTURING, NO_YEAR_END, RAW_DIR, rawFile, readCsv } from "./helpers.ts";
 
 /** value_tl (or raw_value) of one hand-copied golden cell. */
 function goldenValue(
@@ -127,13 +128,27 @@ describe.skipIf(!have)("real filings (raw files)", () => {
     expect(cash?.normalized_value_tl).toBe(goldenValue("DOHOL_1648007", rowId, "col-order-class-4"));
   });
 
-  test("AKENR: S2 cash-profit divergence, inputs from the golden file (#130)", () => {
-    const sig = detectCashProfitQualityDivergence(load("AKENR_1649474_2026_2.xls"), CONFIG, MANUFACTURING);
-    expect(sig).not.toBeNull();
-    const golden = (rowId: string) => goldenValue("AKENR_1649474", rowId, "col-order-class-4");
-    expect(sig?.summary_metrics.net_profit_ytd_tl).toBe(golden("general_role_310000-row-59"));
-    expect(sig?.summary_metrics.operating_cash_flow_ytd_tl).toBe(golden("general_role_520003-row-2"));
-    expect(sig?.summary_metrics.tms29_net_monetary_position_ytd_tl).toBe(golden("general_role_310000-row-52"));
+  test("AKENR: S2 reads its cells from the golden file, and is not computable without the 2025 year end (#130, #67)", () => {
+    const pf = load("AKENR_1649474_2026_2.xls");
+    expect(detectCashProfitQualityDivergence(pf, CONFIG, MANUFACTURING, NO_YEAR_END)).toBeNull();
+    const golden = (rowId: string, column = "col-order-class-4") => goldenValue("AKENR_1649474", rowId, column);
+    // As if the previous year end had been the same six months, only to see which cells are read.
+    const same = {
+      ...pf,
+      facts: pf.facts.map((f) =>
+        f.period_start === null ? f : { ...f, period_start: "2025-01-01", period_end: "2025-12-31" },
+      ),
+    };
+    const r = ttmAccrualRatio(pf, { ...NO_YEAR_END, priorYearEnd: same });
+    if (r.status !== "ok") throw new Error("expected a ratio");
+    const { netProfit, operatingCashFlow, totalAssets, totalAssetsPriorYearEnd } = r.value;
+    expect(netProfit.current?.normalized_value_tl).toBe(golden("general_role_310000-row-59"));
+    expect(netProfit.priorYtd?.normalized_value_tl).toBe(golden("general_role_310000-row-59", "col-order-class-5"));
+    expect(operatingCashFlow.current?.normalized_value_tl).toBe(golden("general_role_520003-row-2"));
+    expect(totalAssets.normalized_value_tl).toBe(golden("general_role_210015-row-129"));
+    expect(totalAssetsPriorYearEnd.normalized_value_tl).toBe(
+      golden("general_role_210015-row-129", "col-order-class-5"),
+    );
   });
 
   test("BIOEN: S3 restated third balance sheet column, evidence from the golden file (#25, #130)", () => {

@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type CompanyClassification,
+  type CpiSeries,
+  type DivergenceContext,
   daysBetween,
   MAX_QUARTER_DAYS,
   type ParsedFiling,
@@ -185,3 +187,112 @@ export function katmrFromGolden(): ParsedFiling {
 
 /** A manufacturing company by its KAP main sector: eligible for real-sector findings (decision 0017). */
 export const MANUFACTURING: CompanyClassification = { source: "kap_sector", main_sector: "İMALAT" };
+
+/** A CPI series with only these months, for tests of a CPI-adjusted flow. */
+export function cpiSeries(values: Record<string, string>): CpiSeries {
+  return {
+    base: "2025=100",
+    values: new Map(
+      Object.entries(values).map(([month, index]) => [
+        month,
+        { month, index, base: "2025=100", source: "test", series_code: "TEST", retrieved_at: "2026-11-14T00:00:00Z" },
+      ]),
+    ),
+  };
+}
+
+/** S2 without a previous year-end report: not computable for an interim report. */
+export const NO_YEAR_END: DivergenceContext = {
+  priorYearEnd: null,
+  cpi: cpiSeries({ "2025-12": "100", "2026-06": "125" }),
+};
+
+/** One flow of an S2 case, in TL: year to date, the same months a year earlier, the full previous year. */
+export type FlowCells = [current: bigint | null, priorYtd: bigint | null, priorFullYear: bigint | null];
+
+/**
+ * A synthetic 2026/2 filing and its previous year-end report with the cells S2 reads (decision 0018). The CPI is 100 in
+ * December 2025 and 125 in June 2026, so the previous year counts 1.25 times. `cashFlow` adds rows to the cash flow
+ * statement, by row number.
+ */
+export function accrualCase(o: {
+  profit: FlowCells;
+  cash: FlowCells;
+  assets: [bigint, bigint];
+  revenue?: bigint;
+  monetary?: FlowCells;
+  cashFlow?: Record<number, [label: string, ...FlowCells]>;
+}): { filing: ParsedFiling; context: DivergenceContext } {
+  const H1 = "Cari Dönem 01.01.2026 - 30.06.2026";
+  const H1_PRIOR = "Önceki Dönem 01.01.2025 - 30.06.2025";
+  const FY = "Cari Dönem 01.01.2025 - 31.12.2025";
+  const lines: [role: string, row: number, label: string, cells: FlowCells][] = [
+    ["310003", 3, "Hasılat", [o.revenue ?? 500_000_000n, null, null]],
+    ["310003", 59, "DÖNEM KARI (ZARARI)", o.profit],
+    ["520003", 2, "İŞLETME FAALİYETLERİNDEN NAKİT AKIŞLARI", o.cash],
+    ...(o.monetary
+      ? [["310003", 52, "Net Parasal Pozisyon Kazançları (Kayıpları)", o.monetary] as (typeof lines)[number]]
+      : []),
+    ...Object.entries(o.cashFlow ?? {}).map(
+      ([row, [label, ...cells]]) => ["520003", Number(row), label, cells] as (typeof lines)[number],
+    ),
+  ];
+  const cell = (
+    [role, row, label_tr]: (typeof lines)[number],
+    column: number,
+    value: bigint | null,
+    period_label: string,
+    disclosure_id: number,
+  ) =>
+    value === null
+      ? []
+      : [
+          fact({
+            disclosure_id,
+            role_code: role,
+            statement_type: role === "310003" ? "INCOME_STATEMENT" : "CASH_FLOW_INDIRECT",
+            row_id: `general_role_${role}-row-${row}`,
+            label_tr,
+            column_class: `col-order-class-${column}`,
+            raw_value: value,
+            normalized_value_tl: value,
+            period_label,
+            ...periodFromLabel(period_label),
+          }),
+        ];
+  const asset = (column: number, value: bigint, period_label: string) =>
+    fact({
+      disclosure_id: 2,
+      statement_type: "BALANCE_SHEET",
+      row_id: "general_role_210015-row-129",
+      label_tr: "TOPLAM VARLIKLAR",
+      column_class: `col-order-class-${column}`,
+      raw_value: value,
+      normalized_value_tl: value,
+      period_label,
+      ...periodFromLabel(period_label),
+    });
+  return {
+    filing: filing({
+      disclosure_id: 2,
+      role_codes: ["210015", "310003", "520003"],
+      published_at: "2026-08-17T19:05:18",
+      facts: [
+        asset(4, o.assets[0], "Cari Dönem 30.06.2026"),
+        asset(5, o.assets[1], "Önceki Dönem 31.12.2025"),
+        ...lines.flatMap((l) => [...cell(l, 4, l[3][0], H1, 2), ...cell(l, 5, l[3][1], H1_PRIOR, 2)]),
+      ],
+    }),
+    context: {
+      priorYearEnd: filing({
+        disclosure_id: 1,
+        year: 2025,
+        quarter: 4,
+        role_codes: ["310003", "520003"],
+        published_at: "2026-03-10T18:00:00",
+        facts: lines.flatMap((l) => cell(l, 4, l[3][2], FY, 1)).map((f) => ({ ...f, year: 2025, quarter: 4 })),
+      }),
+      cpi: NO_YEAR_END.cpi,
+    },
+  };
+}

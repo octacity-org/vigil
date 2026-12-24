@@ -30,12 +30,12 @@ export interface VigilConfig {
     /** Both three-month revenues are at least this many TL. */
     min_three_month_revenue_tl: bigint;
   };
-  /** S2, profit–cash divergence: the prototype's rule until #67 applies decision 0018. */
+  /** S2, profit–cash divergence (decision 0018). */
   s2_profit_cash: {
-    /** Year-to-date net profit is at least this many TL. */
-    min_net_profit_ytd_tl: bigint;
-    /** Year-to-date operating cash flow is at most this many TL. */
-    max_operating_cash_flow_ytd_tl: bigint;
+    /** The TTM accrual ratio is at least this share of average total assets. */
+    min_accrual_ratio: number;
+    /** Year-to-date revenue is at least this many TL. */
+    min_revenue_ytd_tl: bigint;
   };
 }
 
@@ -71,9 +71,9 @@ function share(v: unknown, at: string): number {
 }
 
 /** A whole number; amounts in TL are whole lira, as in the filings. */
-function whole(v: unknown, at: string, sign: "positive" | "negative"): number {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || (sign === "positive" ? v <= 0 : v >= 0)) {
-    throw new ConfigError(`${at} must be a ${sign} whole number, not ${JSON.stringify(v)}`);
+function whole(v: unknown, at: string): number {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0) {
+    throw new ConfigError(`${at} must be a positive whole number, not ${JSON.stringify(v)}`);
   }
   return v;
 }
@@ -105,7 +105,7 @@ export function parseConfig(text: string, source = "config"): VigilConfig {
     "min_three_month_revenue_tl",
   ]);
   const s2At = `${source}.s2_profit_cash`;
-  const s2 = object(root.s2_profit_cash, s2At, ["min_net_profit_ytd_tl", "max_operating_cash_flow_ytd_tl"]);
+  const s2 = object(root.s2_profit_cash, s2At, ["min_accrual_ratio", "min_revenue_ytd_tl"]);
   return {
     version: root.version,
     ebitda_definition: oneOf(root.ebitda_definition, `${source}.ebitda_definition`, ["A", "B"]),
@@ -116,18 +116,14 @@ export function parseConfig(text: string, source = "config"): VigilConfig {
       ),
     },
     s1_gross_margin: {
-      x_min_abs_delta_bps: whole(s1.x_min_abs_delta_bps, `${s1At}.x_min_abs_delta_bps`, "positive"),
+      x_min_abs_delta_bps: whole(s1.x_min_abs_delta_bps, `${s1At}.x_min_abs_delta_bps`),
       z_min_share_of_denominator: share(s1.z_min_share_of_denominator, `${s1At}.z_min_share_of_denominator`),
       denominator: oneOf(s1.denominator, `${s1At}.denominator`, ["total_assets"]),
-      min_three_month_revenue_tl: BigInt(
-        whole(s1.min_three_month_revenue_tl, `${s1At}.min_three_month_revenue_tl`, "positive"),
-      ),
+      min_three_month_revenue_tl: BigInt(whole(s1.min_three_month_revenue_tl, `${s1At}.min_three_month_revenue_tl`)),
     },
     s2_profit_cash: {
-      min_net_profit_ytd_tl: BigInt(whole(s2.min_net_profit_ytd_tl, `${s2At}.min_net_profit_ytd_tl`, "positive")),
-      max_operating_cash_flow_ytd_tl: BigInt(
-        whole(s2.max_operating_cash_flow_ytd_tl, `${s2At}.max_operating_cash_flow_ytd_tl`, "negative"),
-      ),
+      min_accrual_ratio: share(s2.min_accrual_ratio, `${s2At}.min_accrual_ratio`),
+      min_revenue_ytd_tl: BigInt(whole(s2.min_revenue_ytd_tl, `${s2At}.min_revenue_ytd_tl`)),
     },
   };
 }

@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ParsedFiling, ParsedFinancialFact } from "../src/parser.ts";
 import { detectCashProfitQualityDivergence, detectRestatementTripwire, type SignalObject } from "../src/signals.ts";
-import { CONFIG, fact, filing, GOLDEN_DIR, MANUFACTURING, periodFromLabel, readCsv } from "./helpers.ts";
+import { accrualCase, CONFIG, fact, filing, GOLDEN_DIR, MANUFACTURING, periodFromLabel, readCsv } from "./helpers.ts";
 
 const STATEMENTS: Record<string, ParsedFinancialFact["statement_type"]> = {
   balance_sheet: "BALANCE_SHEET",
@@ -70,30 +70,43 @@ const moved = (id: string, role: string, by: number) =>
 describe("S2 by canonical item (AKENR 2026/2)", () => {
   const akenr = fromGolden("AKENR_1649474.csv");
   const income = akenr.role_codes.find((r) => r.startsWith("31")) as string;
-  const base = detectCashProfitQualityDivergence(akenr, CONFIG, MANUFACTURING) as SignalObject;
+  // S2 also needs the previous year end (#67). The golden file has none, so a synthetic one is used: profit 1,000 mn and
+  // operating cash flow −9,000 mn TL, which puts the ratio above the threshold.
+  const yearEnd = accrualCase({
+    profit: [null, null, 1_000_000_000n],
+    cash: [null, null, -9_000_000_000n],
+    assets: [1n, 1n],
+  }).context;
+  const detect = (f: ParsedFiling) => detectCashProfitQualityDivergence(f, CONFIG, MANUFACTURING, yearEnd);
+  const base = detect(akenr) as SignalObject;
 
   test("the golden filing has an S2 finding", () => {
     expect(base).not.toBeNull();
-    expect(base.summary_metrics.profit_minus_ocf_gap_tl).toBeGreaterThan(0n);
+    expect(base.summary_metrics.profit_minus_ocf_ttm_tl).toBeGreaterThan(0n);
   });
 
   test.each([
     ["the income statement", () => income, 2],
     ["the cash flow statement", () => "520003", 3],
   ])("rows of %s moved down: the same numbers, evidence on the new rows", (_name, role, by) => {
-    const s = detectCashProfitQualityDivergence(shifted(akenr, role(), by), CONFIG, MANUFACTURING) as SignalObject;
+    const s = detect(shifted(akenr, role(), by)) as SignalObject;
     expect(s).not.toBeNull();
     expect(s.summary_metrics).toEqual(base.summary_metrics);
     expect(s.severity_rank_score).toBe(base.severity_rank_score);
-    expect(ids(s)).toEqual(ids(base).map((id) => moved(id, role(), by)));
+    // The previous year-end report keeps its own rows.
+    expect(ids(s)).toEqual(
+      base.evidence_chain.map((e) =>
+        e.disclosure_id === akenr.disclosure_id ? moved(e.row_id, role(), by) : e.row_id,
+      ),
+    );
   });
 
   test("without the labels of the net profit's statement, there is no finding (nothing is guessed by number)", () => {
-    expect(detectCashProfitQualityDivergence(unknownLabels(akenr, income), CONFIG, MANUFACTURING)).toBeNull();
+    expect(detect(unknownLabels(akenr, income))).toBeNull();
   });
 
   test("without the labels of the cash flow statement, there is no finding", () => {
-    expect(detectCashProfitQualityDivergence(unknownLabels(akenr, "520003"), CONFIG, MANUFACTURING)).toBeNull();
+    expect(detect(unknownLabels(akenr, "520003"))).toBeNull();
   });
 });
 

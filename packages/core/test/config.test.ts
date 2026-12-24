@@ -12,13 +12,8 @@ import {
   isRealSectorFiling,
   parseConfig,
 } from "../src/index.ts";
-import { CONFIG, fact, filing, katmrFromGolden, MANUFACTURING, periodFromLabel, REPO } from "./helpers.ts";
+import { accrualCase, CONFIG, fact, filing, katmrFromGolden, MANUFACTURING, REPO } from "./helpers.ts";
 
-/** A year-to-date column of a 2026/2 report. */
-const YTD = {
-  period_label: "Cari Dönem 01.01.2026 - 30.06.2026",
-  ...periodFromLabel("Cari Dönem 01.01.2026 - 30.06.2026"),
-};
 const TEXT = readFileSync(join(REPO, "config", "vigil.json"), "utf8");
 const raw = () => JSON.parse(TEXT);
 const parse = (o: unknown) => parseConfig(JSON.stringify(o), "test.json");
@@ -26,7 +21,7 @@ const parse = (o: unknown) => parseConfig(JSON.stringify(o), "test.json");
 describe("the repository's config/vigil.json", () => {
   test("holds the decided values", () => {
     expect(CONFIG).toEqual({
-      version: "2026-11-01",
+      version: "2026-12-25",
       ebitda_definition: "A",
       real_sector: { max_financial_row_share_of_revenue: 0.05 },
       s1_gross_margin: {
@@ -35,7 +30,7 @@ describe("the repository's config/vigil.json", () => {
         denominator: "total_assets",
         min_three_month_revenue_tl: 100_000_000n,
       },
-      s2_profit_cash: { min_net_profit_ytd_tl: 100_000_000n, max_operating_cash_flow_ytd_tl: -100_000_000n },
+      s2_profit_cash: { min_accrual_ratio: 0.075, min_revenue_ytd_tl: 100_000_000n },
     });
   });
 });
@@ -72,13 +67,13 @@ describe("parseConfig refuses, naming the key", () => {
     ],
     [
       "a fractional amount",
-      { ...raw(), s2_profit_cash: { ...raw().s2_profit_cash, min_net_profit_ytd_tl: 1.5 } },
-      "min_net_profit_ytd_tl",
+      { ...raw(), s2_profit_cash: { ...raw().s2_profit_cash, min_revenue_ytd_tl: 1.5 } },
+      "min_revenue_ytd_tl",
     ],
     [
-      "a positive cash flow ceiling",
-      { ...raw(), s2_profit_cash: { ...raw().s2_profit_cash, max_operating_cash_flow_ytd_tl: 5 } },
-      "must be a negative whole number",
+      "an accrual ratio as a percentage",
+      { ...raw(), s2_profit_cash: { ...raw().s2_profit_cash, min_accrual_ratio: 7.5 } },
+      "min_accrual_ratio must be a number between 0 and 1",
     ],
     ["a section that is not an object", { ...raw(), real_sector: [] }, "real_sector must be an object"],
   ])("%s", (_name, input, message) => {
@@ -107,51 +102,24 @@ describe("the detectors use the configured values", () => {
     expect(detectGrossMarginDeviation(katmr, high, MANUFACTURING)).toBeNull();
   });
 
-  test("S2's profit floor and cash flow ceiling come from the config", () => {
-    // Year-to-date net profit 250 mn TL, operating cash flow -150 mn TL.
-    const role = "310003";
-    const cf = "520003";
-    const f = filing({
-      role_codes: [role, cf],
-      facts: [
-        fact({
-          role_code: role,
-          statement_type: "INCOME_STATEMENT",
-          row_id: `general_role_${role}-row-59`,
-          label_tr: "DÖNEM KARI (ZARARI)",
-          normalized_value_tl: 250_000_000n,
-          raw_value: 250_000_000n,
-          ...YTD,
-        }),
-        fact({
-          role_code: cf,
-          statement_type: "CASH_FLOW_INDIRECT",
-          row_id: `general_role_${cf}-row-2`,
-          label_tr: "İŞLETME FAALİYETLERİNDEN NAKİT AKIŞLARI",
-          normalized_value_tl: -150_000_000n,
-          raw_value: -150_000_000n,
-          ...YTD,
-        }),
-      ],
+  test("S2's ratio and revenue floor come from the config", () => {
+    // Profit 75 mn TL over average assets of 1,000 mn TL: 7.5%; revenue 500 mn TL.
+    const { filing: f, context } = accrualCase({
+      profit: [75_000_000n, 0n, 0n],
+      cash: [0n, 0n, 0n],
+      assets: [1_000_000_000n, 1_000_000_000n],
     });
-    expect(detectCashProfitQualityDivergence(f, CONFIG, MANUFACTURING)?.summary_metrics.profit_minus_ocf_gap_tl).toBe(
-      400_000_000n,
-    );
     const s2 = raw().s2_profit_cash;
-    expect(
+    const found = (change: object) =>
       detectCashProfitQualityDivergence(
         f,
-        parse({ ...raw(), s2_profit_cash: { ...s2, min_net_profit_ytd_tl: 300_000_000 } }),
+        parse({ ...raw(), s2_profit_cash: { ...s2, ...change } }),
         MANUFACTURING,
-      ),
-    ).toBeNull();
-    expect(
-      detectCashProfitQualityDivergence(
-        f,
-        parse({ ...raw(), s2_profit_cash: { ...s2, max_operating_cash_flow_ytd_tl: -200_000_000 } }),
-        MANUFACTURING,
-      ),
-    ).toBeNull();
+        context,
+      ) !== null;
+    expect(found({})).toBe(true);
+    expect(found({ min_accrual_ratio: 0.0751 })).toBe(false);
+    expect(found({ min_revenue_ytd_tl: 500_000_001 })).toBe(false);
   });
 
   test("the financial-row share deciding a real-sector filing comes from the config", () => {
