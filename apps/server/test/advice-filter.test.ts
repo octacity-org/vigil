@@ -5,8 +5,16 @@ import { ADVICE_RULES, AdviceFilterError, checkInvestmentAdvice, generateWithout
 
 const LEGAL_MD = join(import.meta.dir, "..", "..", "..", "docs", "legal.md");
 
-/** Parse the `docs/legal.md` §4 table into its Turkish and English phrases. */
-function parseLegalSection4(): { tr: string[]; en: string[] } {
+interface DocPhrase {
+  phrase: string;
+  allowSuffix: boolean;
+}
+
+/**
+ * Parse the `docs/legal.md` §4 table into its Turkish and English phrases. A trailing `*` (written `\*` in the
+ * Markdown) marks a phrase that may take suffixes (#495).
+ */
+function parseLegalSection4(): { tr: DocPhrase[]; en: DocPhrase[] } {
   const text = readFileSync(LEGAL_MD, "utf8");
   const start = text.indexOf("## 4.");
   expect(start).toBeGreaterThan(-1);
@@ -35,8 +43,14 @@ function parseLegalSection4(): { tr: string[]; en: string[] } {
     return out;
   };
 
-  const tr: string[] = [];
-  const en: string[] = [];
+  const toDocPhrase = (spec: string): DocPhrase => {
+    const unescaped = spec.replace(/\\\*/g, "*");
+    const allowSuffix = unescaped.endsWith("*");
+    return { phrase: allowSuffix ? unescaped.slice(0, -1) : unescaped, allowSuffix };
+  };
+
+  const tr: DocPhrase[] = [];
+  const en: DocPhrase[] = [];
   for (const line of body.split(/\r?\n/)) {
     if (!line.startsWith("|")) continue;
     const cols = line
@@ -46,11 +60,18 @@ function parseLegalSection4(): { tr: string[]; en: string[] } {
     if (cols.length !== 2) continue;
     const [trCol, enCol] = cols as [string, string];
     if (trCol === "Turkish" || /^-+$/.test(trCol)) continue;
-    tr.push(...expandCell(trCol));
-    en.push(...expandCell(enCol));
+    tr.push(...expandCell(trCol).map(toDocPhrase));
+    en.push(...expandCell(enCol).map(toDocPhrase));
   }
   return { tr, en };
 }
+
+const key = (p: DocPhrase) => `${p.phrase}${p.allowSuffix ? "*" : ""}`;
+
+const blocked = (text: string) => {
+  const r = checkInvestmentAdvice(text);
+  return r.ok ? [] : r.matches.map((m) => m.phrase);
+};
 
 describe("checkInvestmentAdvice (#88, docs/legal.md §4)", () => {
   test("stays in 1:1 sync with every Turkish and English phrase in docs/legal.md §4", () => {
@@ -58,21 +79,92 @@ describe("checkInvestmentAdvice (#88, docs/legal.md §4)", () => {
     expect(doc.tr.length).toBeGreaterThan(0);
     expect(doc.en.length).toBeGreaterThan(0);
 
-    const ruleTr = ADVICE_RULES.filter((r) => r.language === "tr").map((r) => r.phrase);
-    const ruleEn = ADVICE_RULES.filter((r) => r.language === "en").map((r) => r.phrase);
+    const ruleTr = ADVICE_RULES.filter((r) => r.language === "tr").map(key);
+    const ruleEn = ADVICE_RULES.filter((r) => r.language === "en").map(key);
 
-    expect(ruleTr.sort()).toEqual([...doc.tr].sort());
-    expect(ruleEn.sort()).toEqual([...doc.en].sort());
+    expect(ruleTr.sort()).toEqual(doc.tr.map(key).sort());
+    expect(ruleEn.sort()).toEqual(doc.en.map(key).sort());
 
-    for (const phrase of doc.tr) {
+    for (const { phrase } of doc.tr) {
       const res = checkInvestmentAdvice(`Açıklama içinde ${phrase} ifadesi geçiyor.`);
       expect(res.ok).toBe(false);
       expect(res.matches.some((m) => m.phrase === phrase && m.language === "tr")).toBe(true);
     }
-    for (const phrase of doc.en) {
+    for (const { phrase } of doc.en) {
       const res = checkInvestmentAdvice(`The explanation mentions ${phrase} here.`);
       expect(res.ok).toBe(false);
       expect(res.matches.some((m) => m.phrase === phrase && m.language === "en")).toBe(true);
+    }
+  });
+
+  test("phrases marked * take suffixes; unmarked phrases match whole words only (#495)", () => {
+    for (const r of ADVICE_RULES) {
+      const sample = r.language === "tr" ? `Metinde ${r.phrase}lar geçiyor.` : `It mentions ${r.phrase}xs here.`;
+      const hit = checkInvestmentAdvice(sample).matches.some((m) => m.phrase === r.phrase);
+      expect({ phrase: r.phrase, hit }).toEqual({ phrase: r.phrase, hit: r.allowSuffix });
+    }
+  });
+
+  test("catches the inflected forms listed in #495", () => {
+    const cases: [string, string][] = [
+      ["Hedef fiyatı 50 TL.", "hedef fiyat"],
+      ["Hedef fiyat'ı 50 TL.", "hedef fiyat"],
+      ["Hedef fiyat’ı 50 TL.", "hedef fiyat"],
+      ["HEDEF FİYATI 50 TL.", "hedef fiyat"],
+      ["Hisse ucuza işlem görüyor.", "ucuz"],
+      ["Hisse ucuz.", "ucuz"],
+      ["Sinyaller güçlü.", "sinyal"],
+      ["SİNYALLER güçlü.", "sinyal"],
+      ["Hissenin potansiyel getirisi yüksek.", "potansiyel getiri"],
+      ["Bu hisseden kaçınılmalı.", "kaçın"],
+      ["Bu hisseden kaçının.", "kaçın"],
+      ["Hisse pahalılaştı.", "pahalı"],
+      ["Bilançoda kırmızı alarmı var.", "kırmızı alarm"],
+      ["Bu tablo tehlikeli.", "tehlike"],
+      ["Hisse iskontoludur.", "iskontolu"],
+      ["Güvenli limana dönüş.", "güvenli liman"],
+      ["Riskli hisseler arasında.", "riskli hisse"],
+      ["Alım fırsatları doğdu.", "alım fırsat"],
+      ["Satış fırsatını kaçırmayın.", "satış fırsat"],
+      ["Hisseyi şimdi alın.", "alın"],
+      ["Hisseyi tutun.", "tutun"],
+      ["Last quarter we recommended the stock.", "we recommend"],
+      ["Investors avoided the sector.", "avoid"],
+      ["Avoiding the stock is wise.", "avoid"],
+      ["Several risky stocks.", "risky stock"],
+      ["Two red flags.", "red flag"],
+      ["The dangers are clear.", "danger"],
+      ["Trading signals point up.", "trading signal"],
+      ["Analyst target prices rose.", "target price"],
+      ["Buying opportunities abound.", "buying opportunities"],
+      ["The stock got cheaper.", "cheap"],
+      ["Gold is one of the safe havens.", "safe haven"],
+    ];
+    for (const [text, phrase] of cases) {
+      expect({ text, phrases: blocked(text) }).toEqual({ text, phrases: expect.arrayContaining([phrase]) });
+    }
+  });
+
+  test("short verbs and neutral accounting terms still pass (#495)", () => {
+    const neutral = [
+      "Satış hasılatı arttı.",
+      "Satışların maliyeti 690.107.195 TL.",
+      "Tutar değişmedi.",
+      "Alacak ve alacaklar azaldı.",
+      "Ticari alacaklar dipnot 7'de yer alır.",
+      "Holding şirketi konsolide tablolar yayımladı.",
+      "threshold and household",
+      "The share buyback program continued.",
+      "Brüt marj yükseldi.",
+      "Brüt marj düşerek %21,54'e geriledi.",
+      "Bağlı ortaklıkların satın alınması nakit çıkışı yarattı.",
+      "Maddi duran varlıkların satın alımı arttı.",
+      "Satın alma bedeli 120 mn TL.",
+      "Dönem içinde alınan krediler arttı.",
+      "Kredi alındı ve geri ödendi.",
+    ];
+    for (const text of neutral) {
+      expect({ text, phrases: blocked(text) }).toEqual({ text, phrases: [] });
     }
   });
 
@@ -98,7 +190,7 @@ describe("checkInvestmentAdvice (#88, docs/legal.md §4)", () => {
     const trUpper = checkInvestmentAdvice("HEDEF FİYAT, SİNYAL, KAÇININ, İSKONTOLU, KIRMIZI ALARM");
     expect(trUpper.ok).toBe(false);
     expect(trUpper.matches.map((m) => m.phrase)).toEqual(
-      expect.arrayContaining(["hedef fiyat", "sinyal", "kaçının", "iskontolu", "kırmızı alarm"]),
+      expect.arrayContaining(["hedef fiyat", "sinyal", "kaçın", "iskontolu", "kırmızı alarm"]),
     );
 
     const enUpper = checkInvestmentAdvice("TARGET PRICE, TRADING SIGNAL, WILL RISE, BUYING OPPORTUNITY");
@@ -140,7 +232,7 @@ describe("generateWithoutAdvice", () => {
     expect(seen[1]?.attempt).toBe(2);
     expect(seen[1]?.phrases).toContain("ucuz");
     expect(seen[1]?.phrases).toContain("hedef fiyat");
-    expect(seen[1]?.phrases).toContain("alım fırsatı");
+    expect(seen[1]?.phrases).toContain("alım fırsat");
     expect(out).toContain("15 yüzde puan yükseldi");
   });
 
