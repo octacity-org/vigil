@@ -250,7 +250,7 @@ describe("the metrics of a report", () => {
       ["2026-04-01", "2026-06-30"],
     ]);
     expect(by("gross_margin_change", "three_month")[0]?.unit).toBe("bps");
-    expect(all.map((m) => m.definition_version)).toEqual(all.map(() => "2026-11-01"));
+    expect(all.map((m) => m.definition_version)).toEqual(all.map(() => "2026-12-25"));
   });
 
   test("every input names the cell it was read from", async () => {
@@ -392,7 +392,9 @@ describe("three-month flows", () => {
         `Önceki Dönem 3 Aylık <br>${start}.${year - 1} - ${end}.${year - 1}`,
       );
     }
-    const gross = year === 2025 && quarter === 4 ? 1175 : 300 * quarter;
+    const gross = 300 * quarter;
+    // Last year's Q4: revenue 7000 − 5000 × 1.1 = 1500, gross profit 2500 − 2000 × 1.1 = 300 (margin 0.2).
+    const [revenuePrior, grossPrior] = quarter === 4 ? [7000, 2500] : quarter === 3 ? [5000, 2000] : [7000, 3500];
     return {
       ...q2(),
       year,
@@ -403,8 +405,8 @@ describe("three-month flows", () => {
           role: "310003",
           headers: incomeHeaders,
           rows: [
-            { row: 3, label: "Hasılat", values: { 4: 1000 * quarter, 5: 7000, 6: 400, 7: 500 } },
-            { row: 31, label: "Brüt kâr", values: { 4: gross, 5: 3500, 6: 100, 7: 200 } },
+            { row: 3, label: "Hasılat", values: { 4: 1000 * quarter, 5: revenuePrior, 6: 400, 7: 500 } },
+            { row: 31, label: "Brüt kâr", values: { 4: gross, 5: grossPrior, 6: 100, 7: 200 } },
             { row: 32, label: "Genel yönetim giderleri", values: { 4: -50 * quarter, 6: -10 } },
             { row: 33, label: "Pazarlama giderleri", values: { 4: -30 * quarter, 6: -6 } },
             { row: 34, label: "Araştırma ve geliştirme giderleri", values: { 4: -20 * quarter, 6: -4 } },
@@ -472,7 +474,7 @@ describe("three-month flows", () => {
     ]);
   });
 
-  test("Q4 keeps the two missing Q3 reports distinct and uses only its own full year for TTM", async () => {
+  test("Q4 names the missing cells of both years and uses only its own full year for TTM", async () => {
     await load(filing(4, 2025), filing(4));
     await refreshMetrics(db, 202604, { cpi });
     expect(await metric(202604, "gross_margin_change", "three_month")).toMatchObject({
@@ -491,7 +493,7 @@ describe("three-month flows", () => {
     );
   });
 
-  test("late Q3 and prior-year filings refresh Q4 using each year's own prices and cells", async () => {
+  test("a late Q3 refreshes Q4; last year's Q4 comes from the comparative columns of the same two reports (#516)", async () => {
     await load(filing(4));
     await refreshMetrics(db, 202604, { cpi });
     const margin = (year: number) => metric(202604, "gross_margin", "three_month", `${year}-12-31`);
@@ -504,8 +506,8 @@ describe("three-month flows", () => {
     });
     expect(await margin(2025)).toMatchObject({
       status: "not_computable",
-      reason_message: expect.stringContaining("2025-12-31"),
-      needs: ["gross_profit:prior_year", "revenue:prior_year"],
+      reason_message: expect.stringContaining("2026-09-30"),
+      needs: ["gross_profit:previous_year_to_date:prior_year", "revenue:previous_year_to_date:prior_year"],
     });
     for (const code of ["ebitda_a", "ebitda_b", "cfo", "gross_margin_change"]) {
       expect(await metric(202604, code, "three_month")).toMatchObject({
@@ -524,38 +526,31 @@ describe("three-month flows", () => {
       formula: expect.stringContaining("11/10"),
     });
     expect(await metric(202604, "cfo", "three_month")).toMatchObject({ value: "56", derived: true });
-    await load(filing(4, 2025));
-    expect(await refreshMetrics(db, 202504, { cpi })).toEqual([202504, 202603, 202604]);
+    // (2500 − 2000 × 1.1) / (7000 − 5000 × 1.1) = 300 / 1500, with this year's factor.
     expect(await margin(2025)).toMatchObject({
-      status: "not_computable",
-      reason_message: expect.stringContaining("2025-09-30"),
-      needs: ["gross_profit:previous_year_to_date:prior_year", "revenue:previous_year_to_date:prior_year"],
+      value: "0.2",
+      derived: true,
+      formula: expect.stringContaining("11/10"),
     });
-    await load(filing(3, 2025));
-    expect(await refreshMetrics(db, 202503, { cpi })).toEqual([202503, 202504, 202604]);
-    // (1175 − 900 × 1.25) / (4000 − 3000 × 1.25) = 50 / 250. The 2026 comparative is 3500 / 7000.
-    expect(await margin(2025)).toMatchObject({ value: "0.2", derived: true, formula: expect.stringContaining("5/4") });
     const change = await metric(202604, "gross_margin_change", "three_month");
     expect(change).toMatchObject({ value: "1000", unit: "bps", derived: true }); // (0.3 − 0.2) × 10,000
     const inputs = change?.inputs as Record<string, unknown>[];
     const facts = inputs.filter((i) => i.source_disclosure_id !== null);
-    expect(facts.map((i) => i.source_disclosure_id)).toEqual([
-      202604n,
-      202603n,
-      202604n,
-      202603n,
-      202504n,
-      202503n,
-      202504n,
-      202503n,
+    expect(facts.map((i) => [i.source_disclosure_id, i.source_column_class])).toEqual([
+      [202604n, "col-order-class-4"],
+      [202603n, "col-order-class-4"],
+      [202604n, "col-order-class-4"],
+      [202603n, "col-order-class-4"],
+      [202604n, "col-order-class-5"],
+      [202603n, "col-order-class-5"],
+      [202604n, "col-order-class-5"],
+      [202603n, "col-order-class-5"],
     ]);
-    expect(facts.every((i) => i.source_column_class === "col-order-class-4")).toBe(true);
-    expect(inputs.filter((i) => String(i.input_code).startsWith("cpi_factor")).map((i) => i.value)).toEqual([
-      "11",
-      "10",
-      "5",
-      "4",
-    ]);
+    // Last year's own reports change nothing.
+    await load(filing(3, 2025), filing(4, 2025));
+    expect(await refreshMetrics(db, 202503, { cpi })).toEqual([202503, 202504]);
+    await refreshMetrics(db, 202504, { cpi });
+    expect(await margin(2025)).toMatchObject({ value: "0.2" });
   });
 
   test("an absent Q2 column allows derivation, but an empty reported cell stays missing", async () => {
