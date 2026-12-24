@@ -94,10 +94,12 @@ describe("KATMR 2026/2 S1 (done when)", () => {
 
   test("the other inputs match the example's fields and are complete", () => {
     const steps = read(sig.calculation.steps);
-    expect(steps).toHaveLength(4);
-    example.calculation.steps.slice(1, 4).forEach((s: Step, i: number) => {
-      expect(steps[i + 1]).toMatchObject(s);
-    });
+    expect(steps).toHaveLength(5);
+    read(example.calculation.steps)
+      .slice(1)
+      .forEach((s: Step, i: number) => {
+        expect(steps[i + 1]).toMatchObject(s);
+      });
     for (const s of steps) {
       expectComplete(s.value.source);
       expect(s.value.source.published_at).toBe("2026-08-17T16:05:18Z");
@@ -112,6 +114,11 @@ describe("KATMR 2026/2 S1 (done when)", () => {
     expect((v.gross_profit_q_prior as number) / (v.revenue_q_prior as number)).toBeCloseTo(Number(m.margin_q_prior), 6);
     expect(Math.round((Number(m.margin_q) - Number(m.margin_q_prior)) * 10_000)).toBe(Number(m.change_bps));
     expect(m.change_bps).toBe(String(sig.summary_metrics.delta_bps));
+    const effect =
+      (v.gross_profit_q as number) -
+      ((v.gross_profit_q_prior as number) / (v.revenue_q_prior as number)) * (v.revenue_q as number);
+    expect(Math.round(effect)).toBe(Number(m.margin_effect));
+    expect(effect / (v.total_assets as number)).toBeCloseTo(Number(m.effect_share), 6);
   });
 });
 
