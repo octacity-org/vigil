@@ -4,8 +4,8 @@ import { join } from "node:path";
 import {
   type CompanyClassification,
   type CpiSeries,
-  type DivergenceContext,
   daysBetween,
+  type FindingContext,
   MAX_QUARTER_DAYS,
   type ParsedFiling,
   type ParsedFinancialFact,
@@ -202,7 +202,7 @@ export function cpiSeries(values: Record<string, string>): CpiSeries {
 }
 
 /** S2 without a previous year-end report: not computable for an interim report. */
-export const NO_YEAR_END: DivergenceContext = {
+export const NO_YEAR_END: FindingContext = {
   priorYearEnd: null,
   cpi: cpiSeries({ "2025-12": "100", "2026-06": "125" }),
 };
@@ -222,7 +222,7 @@ export function accrualCase(o: {
   revenue?: bigint;
   monetary?: FlowCells;
   cashFlow?: Record<number, [label: string, ...FlowCells]>;
-}): { filing: ParsedFiling; context: DivergenceContext } {
+}): { filing: ParsedFiling; context: FindingContext } {
   const H1 = "Cari Dönem 01.01.2026 - 30.06.2026";
   const H1_PRIOR = "Önceki Dönem 01.01.2025 - 30.06.2025";
   const FY = "Cari Dönem 01.01.2025 - 31.12.2025";

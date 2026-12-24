@@ -77,7 +77,9 @@ export function headline(rule: RuleId, summary: Record<string, unknown>): string
       return `Son 12 ayda net ${result}, işletme faaliyetlerinden nakit akışı ${trNumber(cash)} TL; fark, ortalama toplam varlıkların ${percent(Number(summary.accrual_ratio))} kadarı.`;
     }
     case "restated_comparatives":
-      return `Bilançonun ${trNumber(Number(summary.restated_balance_sheet_line_count))} kaleminde geçmiş dönem değerleri yeniden düzenlenmiş.`;
+      return summary.changed_balance_sheet_line_count === undefined
+        ? `Bilançonun açılış sütununda ${trNumber(Number(summary.restated_balance_sheet_line_count))} kalem yeniden sunulmuş.`
+        : `Bilançonun açılış sütununda ${trNumber(Number(summary.restated_balance_sheet_line_count))} kalem yeniden sunulmuş; önceki rapora göre enflasyon düzeltmesi dışında ${trNumber(Number(summary.changed_balance_sheet_line_count))} kalem değişmiş.`;
   }
 }
 

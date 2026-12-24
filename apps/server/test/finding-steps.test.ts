@@ -153,7 +153,7 @@ describe("S2 and S3", () => {
   test("their calculations round-trip too, with scale, shown text and publication time", async () => {
     const r = otherReport();
     const s2 = detectCashProfitQualityDivergence(r.filing, CONFIG, MANUFACTURING, r.context) as SignalObject;
-    const s3 = detectRestatementTripwire(r.filing, CONFIG) as SignalObject;
+    const s3 = detectRestatementTripwire(r.filing, CONFIG, r.context) as SignalObject;
     await write([9_000_001], [s2, s3]);
     const key = { disclosure_id: 9_000_001, config_version: V };
     expect(await readCalculation(db, { ...key, rule: "profit_cash_divergence" })).toEqual(s2.calculation);
@@ -176,7 +176,7 @@ describe("kept with the finding", () => {
 
   test("a finding no longer found loses its steps; other reports keep theirs", async () => {
     const r = otherReport();
-    await write([KATMR, 9_000_001], [s1(), detectRestatementTripwire(r.filing, CONFIG) as SignalObject]);
+    await write([KATMR, 9_000_001], [s1(), detectRestatementTripwire(r.filing, CONFIG, r.context) as SignalObject]);
     await write([KATMR], []);
     expect(await readCalculation(db, S1_KEY)).toBeNull();
     expect(await count("finding_steps")).toBe(3); // S3: one restated line, last year's total assets and the count

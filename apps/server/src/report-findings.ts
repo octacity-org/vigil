@@ -19,8 +19,9 @@
  * again (`recomputeCompanyFindings`).
  *
  * **The previous year end (decision 0018).** S2 covers the last twelve months, so it also reads the company's previous
- * year-end report (same consolidation, latest version) and the CPI. Without that report, or when it fails a blocking
- * check, S2 is not computable and there is no finding; the processor computes the findings of the later reports again
+ * year-end report (same consolidation, latest version) and the CPI. S3 compares the opening balance with that report
+ * (#68). Without it, or when it fails a blocking check, S2 is not computable and there is no finding, and S3 lists the
+ * lines without the size of their change; the processor computes the findings of the later reports again
  * once a year-end report is loaded, corrected or removed.
  */
 import {
@@ -28,10 +29,10 @@ import {
   type CompanyTypeEntry,
   type CpiSeries,
   classifyCompany,
-  type DivergenceContext,
   detectCashProfitQualityDivergence,
   detectGrossMarginDeviation,
   detectRestatementTripwire,
+  type FindingContext,
   type IsoDate,
   isRealSectorFiling,
   loadCompanyTypes,
@@ -171,14 +172,13 @@ export async function readLoadedFiling(
   };
 }
 
-/** What S2 needs besides the report: the company's previous year-end report, unless it is blocked, and the CPI. */
-export async function divergenceContext(
+/** What S2 and S3 need besides the report: the company's previous year-end report, unless it is blocked, and the CPI. */
+export async function findingContext(
   db: Database,
-  report: Pick<ParsedFiling, "company_code" | "consolidation_type" | "year" | "quarter">,
+  report: Pick<ParsedFiling, "company_code" | "consolidation_type" | "year">,
   cpi: CpiSeries = shippedCpiSeries(),
-): Promise<DivergenceContext> {
-  // A year-end report covers the twelve months itself.
-  const id = report.quarter === 4 ? null : await latestReportId(db, report, report.year - 1, 4);
+): Promise<FindingContext> {
+  const id = await latestReportId(db, report, report.year - 1, 4);
   const prior = id === null ? null : await readLoadedFiling(db, id);
   return { priorYearEnd: prior === null || prior.blocked ? null : prior.filing, cpi };
 }
@@ -187,13 +187,13 @@ export async function divergenceContext(
 export function computeReportFindings(
   filing: ParsedFiling,
   config: VigilConfig,
-  options: { blocked?: boolean; company: CompanyClassification; context: DivergenceContext },
+  options: { blocked?: boolean; company: CompanyClassification; context: FindingContext },
 ): SignalObject[] {
   if (options.blocked) return [];
   return [
     detectGrossMarginDeviation(filing, config, options.company),
     detectCashProfitQualityDivergence(filing, config, options.company, options.context),
-    detectRestatementTripwire(filing, config),
+    detectRestatementTripwire(filing, config, options.context),
   ].filter((s): s is SignalObject => s !== null);
 }
 
@@ -263,10 +263,13 @@ export async function computeAndStoreFindings(
   const loaded = await readLoadedFiling(db, disclosureId, options.companyTypes);
   if (loaded === null) return null;
   const { filing, blocked, company } = loaded;
-  // The previous year end is only read for a report that can have an S2 finding.
+  // The previous year end is only read for a report that can use it: S2's companies, or a filled third column (S3).
+  const thirdColumn = filing.facts.some(
+    (f) => f.statement_type === "BALANCE_SHEET" && f.column_class === "col-order-class-6",
+  );
   const context =
-    !blocked && isRealSectorFiling(filing, config, company)[0]
-      ? await divergenceContext(db, filing, options.cpi)
+    !blocked && (thirdColumn || isRealSectorFiling(filing, config, company)[0])
+      ? await findingContext(db, filing, options.cpi)
       : { priorYearEnd: null, cpi: options.cpi ?? shippedCpiSeries() };
   const signals = computeReportFindings(filing, config, { blocked, company, context });
   return writeFindings(db, [disclosureId], signals, { configVersion: config.version, now: options.now });

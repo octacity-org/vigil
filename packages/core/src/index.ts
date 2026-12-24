@@ -10,6 +10,7 @@ export * from "./metrics.ts";
 export * from "./parser.ts";
 export * from "./provenance.ts";
 export * from "./quality.ts";
+export * from "./restatement.ts";
 export * from "./result.ts";
 export * from "./row-map.ts";
 export * from "./signals.ts";

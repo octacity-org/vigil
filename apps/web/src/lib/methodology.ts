@@ -76,10 +76,12 @@ export const FINDING_DEFINITIONS: readonly FindingDefinition[] = [
     id: "restated_comparatives",
     code: "S3",
     title: "S3 — Yeniden düzenlenmiş karşılaştırmalı kalemler",
-    measures: "Bilançoda önceki dönem rakamlarının yeniden düzenlenip düzenlenmediğini tespit eder.",
-    formula: "Bilanço tablosunda yeniden düzenleme sütununun (genel şablonda 6. sütun) dolu satır içermesi.",
+    measures:
+      "Bilançoda açılış (bir önceki dönem) rakamlarının yeniden sunulduğunu ve her kalemin ne kadar değiştiğini gösterir.",
+    formula:
+      "Tetikleme: bilançoda yeniden düzenleme sütununun (genel şablonda 6. sütun) dolu satır içermesi. Kalem değişimi = yeni değer − önceki yıl sonu raporundaki değer × TÜFE katsayısı.",
     thresholds:
-      "Yeniden düzenleme sütununda geçerli değer bulunan raporlar bulgu olarak listelenir; bitemporal şema ilk ve güncel sürümü ayrı saklar.",
+      "Sütunun dolu olması tek başına rakamların değiştiği anlamına gelmez: enflasyon düzeltmesi ve yuvarlama payı (%0,01 ve 2 birim) dışındaki kalemler değişmiş sayılır. Önceki yıl sonu raporu yoksa değişim hesaplanamaz; bitemporal şema ilk ve güncel sürümü ayrı saklar.",
     decisions: ["0002", "0005"],
   },
 ];

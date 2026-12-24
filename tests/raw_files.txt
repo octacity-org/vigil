@@ -33,3 +33,8 @@
 # packages/core/test/s2-accrual.test.ts (#67)
 2026_2/PATEK_1652784_2026_2.xls
 2025_4/PATEK_1562239_2025_4.xls
+
+# packages/core/test/s3-size-of-changes.test.ts (#68)
+2026_2/BSOKE_1671640_2026_2.xls
+2026_2/AYEN_1650543_2026_2.xls
+2025_4/BIOEN_1570921_2025_4.xls

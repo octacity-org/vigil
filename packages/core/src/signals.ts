@@ -10,6 +10,7 @@ import { previousDay } from "./dates.ts";
 import { accrualRatio } from "./metrics.ts";
 import type { ParsedFiling, ParsedFinancialFact } from "./parser.ts";
 import { type Calculation, readValue } from "./provenance.ts";
+import { restatedLines, restatementCpi } from "./restatement.ts";
 import { collect, notComputable, notReported, ok, type Result } from "./result.ts";
 import { canonicalFact, defaultRowMaps, resolveRows } from "./row-map.ts";
 import { pyRound } from "./text.ts";
@@ -266,11 +267,11 @@ export function detectGrossMarginDeviation(
   return null;
 }
 
-/** What S2 needs from outside the report itself. */
-export interface DivergenceContext {
+/** What S2 and S3 need from outside the report itself. */
+export interface FindingContext {
   /**
-   * The previous year-end report of the same company and consolidation, or null when it is not available. Not used for
-   * a report that covers a full year.
+   * The previous year-end report of the same company and consolidation, or null when it is not available. S2 does not
+   * use it for a report that covers a full year.
    */
   priorYearEnd: ParsedFiling | null;
   cpi: CpiSeries;
@@ -278,6 +279,7 @@ export interface DivergenceContext {
 
 const CURRENT = "col-order-class-4";
 const COMPARATIVE = "col-order-class-5";
+const OPENING = "col-order-class-6";
 
 /** One flow over the last twelve months: its cells, and the total built from them (decision 0014). */
 interface TtmLine {
@@ -323,7 +325,7 @@ function ttmLine(
  * average is of the period end and the previous year end, both in this report. "Not computable", naming what is
  * missing, without the previous year-end report, a CPI month or a cell; never from year-to-date values instead.
  */
-export function ttmAccrualRatio(filing: ParsedFiling, context: DivergenceContext): Result<Accrual> {
+export function ttmAccrualRatio(filing: ParsedFiling, context: FindingContext): Result<Accrual> {
   const maps = defaultRowMaps();
   const rows = resolveRows(filing, maps);
   const prior = context.priorYearEnd;
@@ -392,7 +394,7 @@ class TtmSteps {
 
   constructor(
     private readonly filing: ParsedFiling,
-    private readonly context: DivergenceContext,
+    private readonly context: FindingContext,
     private readonly fullYear: boolean,
     private readonly period: { start: string; end: string },
   ) {
@@ -464,7 +466,7 @@ const BRIDGE_PARTS: Readonly<Record<number, readonly number[]>> = {
  * is rounded to whole TL after the CPI factor. Only the indirect method has these rows; their numbers
  * and labels are the same in every filing of the archive.
  */
-function bridgeSteps(out: TtmSteps, filing: ParsedFiling, context: DivergenceContext): void {
+function bridgeSteps(out: TtmSteps, filing: ParsedFiling, context: FindingContext): void {
   const cells = (f: ParsedFiling | null, column: string) =>
     new Map(
       (f?.facts ?? [])
@@ -540,7 +542,7 @@ export function detectCashProfitQualityDivergence(
   filing: ParsedFiling,
   config: VigilConfig,
   company: CompanyClassification,
-  context: DivergenceContext,
+  context: FindingContext,
 ): SignalObject | null {
   if (!isRealSectorFiling(filing, config, company)[0]) return null;
   const { min_accrual_ratio: minRatio, min_revenue_ytd_tl: minRevenueTl } = config.s2_profit_cash;
@@ -631,26 +633,91 @@ export function detectCashProfitQualityDivergence(
   };
 }
 
-/** S3: a balance sheet with a filled third column (col-order-class-6, "Bir Önceki Dönem": restated comparatives). */
-export function detectRestatementTripwire(filing: ParsedFiling, config: VigilConfig): SignalObject | null {
+/**
+ * S3: a balance sheet with a filled third column (col-order-class-6, "Bir Önceki Dönem"): the company presents its
+ * opening balance again (TMS 1.40A). Every such line is listed, and with the previous year-end report also the size of
+ * its change after inflation (`restatedLines`): a filled column alone does not mean the figures changed. The trigger
+ * is the filled column, so a missing previous report never hides a finding.
+ */
+export function detectRestatementTripwire(
+  filing: ParsedFiling,
+  config: VigilConfig,
+  context: FindingContext,
+): SignalObject | null {
   // Banks, participation banks and finance companies have six-column TP / YP / Toplam balance sheets.
   if (["banks", "par-banks", "finance"].includes(filing.template_family)) return null;
   const col6 = filing.facts.filter(
-    (f) => f.statement_type === "BALANCE_SHEET" && f.column_class === "col-order-class-6" && f.raw_value !== 0n,
+    (f) => f.statement_type === "BALANCE_SHEET" && f.column_class === OPENING && f.raw_value !== 0n,
   );
   const first = col6[0];
   if (first === undefined) return null;
 
   // Total assets by canonical item, not by row number (#409); fall back to the first col-6 line if absent.
   const rows = resolveRows(filing, defaultRowMaps());
-  const resolvedAssets = canonicalFact(filing, rows, "total_assets", "col-order-class-6");
+  const resolvedAssets = canonicalFact(filing, rows, "total_assets", OPENING);
   const assetsC6 =
     resolvedAssets !== undefined && resolvedAssets.statement_type === "BALANCE_SHEET" && resolvedAssets.raw_value !== 0n
       ? resolvedAssets
       : first;
-  const assetsC5 = filing.facts.find((f) => f.row_id === assetsC6.row_id && f.column_class === "col-order-class-5");
+  const assetsC5 = filing.facts.find((f) => f.row_id === assetsC6.row_id && f.column_class === COMPARATIVE);
   const chain = [evidence("restated_opening_balance_sheet_col6", assetsC6)];
   if (assetsC5) chain.push(evidence("restated_prior_period_balance_sheet_col5", assetsC5));
+
+  const compared = restatedLines(filing, context);
+  const lines = compared.status === "ok" ? compared.value : col6.map((f) => ({ restated: f, previous: undefined }));
+  const changed = compared.status === "ok" ? compared.value.filter((l) => l.changed) : null;
+  const steps: Calculation["steps"] = [];
+  const prior = context.priorYearEnd;
+  const cpi = compared.status === "ok" && prior !== null ? restatementCpi(filing, prior, context.cpi) : null;
+  if (cpi !== null) steps.push(cpi.step);
+  for (const l of lines) {
+    const f = (l.restated ?? l.previous) as ParsedFinancialFact;
+    const row = f.row_id.split("-").pop();
+    if (l.restated) {
+      steps.push({
+        id: `restated_${row}`,
+        label: `${f.label_tr} (yeniden düzenlenmiş açılış)`,
+        value: readValue(filing, l.restated),
+      });
+    }
+    if (cpi === null || prior === null || !("change" in l)) continue;
+    if (l.previous) {
+      steps.push({
+        id: `previous_${row}`,
+        label: `${f.label_tr} (önceki yıl sonu raporunda)`,
+        value: readValue(prior, l.previous),
+      });
+    }
+    // An empty cell has no step and no term: a line that is new, or no longer there, changes by its whole amount.
+    const terms = [l.restated && `restated_${row}`, l.previous && `previous_${row} * ${cpi.formula}`];
+    steps.push({
+      id: `change_${row}`,
+      label: `${f.label_tr}: TÜFE düzeltmesi dışındaki değişim`,
+      formula: l.restated ? terms.filter(Boolean).join(" - ") : `0 - ${terms[1]}`,
+      result: l.change.toString(),
+    });
+  }
+  if (assetsC5) {
+    steps.push({
+      id: "total_assets_prior_period",
+      label: `${assetsC5.label_tr} (önceki dönem)`,
+      value: readValue(filing, assetsC5),
+    });
+  }
+  steps.push({
+    id: "restated_line_count",
+    label: "Yeniden düzenlenmiş bilanço kalemi sayısı",
+    formula: "count(restated_*)",
+    result: String(col6.length),
+  });
+  if (changed !== null) {
+    steps.push({
+      id: "changed_line_count",
+      label: "TÜFE düzeltmesi dışında değişen kalem sayısı (yuvarlama payı %0,01 ve 2 birim)",
+      formula: "count(change_*)",
+      result: String(changed.length),
+    });
+  }
 
   return {
     signal_id: `sig_${filing.year}_${filing.quarter}_${filing.company_code}_restatement_tripwire`,
@@ -664,35 +731,14 @@ export function detectRestatementTripwire(filing: ParsedFiling, config: VigilCon
     summary_metrics: {
       restated_balance_sheet_line_count: col6.length,
       third_column_period_label: assetsC6.period_label,
+      ...(changed === null ? {} : { changed_balance_sheet_line_count: changed.length }),
     },
     evidence_chain: chain,
     formula: "count(BALANCE_SHEET.col-order-class-6 != 0) > 0 [TMS 1.40A]",
     calculation: {
       formula: "count(restated balance sheet lines)",
       definition: definition("restated_comparatives", config),
-      steps: [
-        // Every line with a value in the third column is an input; the count is the size of the finding.
-        ...col6.map((f) => ({
-          id: `restated_${f.row_id.split("-").pop()}`,
-          label: `${f.label_tr} (yeniden düzenlenmiş açılış)`,
-          value: readValue(filing, f),
-        })),
-        ...(assetsC5
-          ? [
-              {
-                id: "total_assets_prior_period",
-                label: `${assetsC5.label_tr} (önceki dönem)`,
-                value: readValue(filing, assetsC5),
-              },
-            ]
-          : []),
-        {
-          id: "restated_line_count",
-          label: "Yeniden düzenlenmiş bilanço kalemi sayısı",
-          formula: "count(restated_*)",
-          result: String(col6.length),
-        },
-      ],
+      steps,
     },
     llm_constraints: { ...LLM_CONSTRAINTS },
   };
