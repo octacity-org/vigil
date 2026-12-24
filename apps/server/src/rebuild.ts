@@ -20,7 +20,7 @@ import type { VigilConfig } from "@vigil/core";
 import { CPI_FILE, loadCpiSeries, readCpiFile } from "./cpi.ts";
 import { close, connect, type Database, loadFiling, rows } from "./db.ts";
 import { checkStoredFile, checkSummary, latestFile } from "./processor.ts";
-import { computeAndStoreFindings, prepareFindingsConfig } from "./report-findings.ts";
+import { computeAndStoreFindings, prepareFindingsConfig, recordFindingsBasis } from "./report-findings.ts";
 import { computeAndStore } from "./report-metrics.ts";
 import type { Store } from "./zova.ts";
 
@@ -59,6 +59,16 @@ const METADATA = [
   "sectors_read_at",
   "search_key",
 ];
+
+/** After every report's findings were computed: record what each company's findings were computed under (#403). */
+async function recordBasis(db: Database, config: VigilConfig): Promise<void> {
+  const companies = await rows(db, "SELECT company_code FROM companies ORDER BY company_code");
+  await recordFindingsBasis(
+    db,
+    companies.map((c) => String(c.company_code)),
+    config,
+  );
+}
 
 function removeFile(path: string): void {
   for (const p of [path, `${path}.wal`]) rmSync(p, { force: true });
@@ -135,6 +145,7 @@ export async function rebuildDatabase(
       const f = await computeAndStoreFindings(db, disclosureId, { config, cpi, storeConfig: false });
       if (f !== null) out.findings += f.added + f.kept;
     }
+    await recordBasis(db, config);
     await db.con.run("CHECKPOINT");
   } catch (e) {
     close(db);
@@ -263,6 +274,7 @@ export async function rebuildInPlace(
         const f = await computeAndStoreFindings(tmpDb, disclosureId, { config, cpi, storeConfig: false });
         if (f !== null) out.findings += f.added + f.kept;
       }
+      await recordBasis(tmpDb, config);
       await tmpDb.con.run("CHECKPOINT");
     } finally {
       close(tmpDb);

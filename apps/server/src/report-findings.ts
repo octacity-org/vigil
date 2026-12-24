@@ -16,7 +16,9 @@
  * **Company type (decision 0017).** S1 and S2 need the company's classification: its KAP main sector in `companies`
  * (#399 keeps it current), or else its reviewed entry in `data/company-types.json` (#296). A company with neither gets
  * no S1 or S2 ("company type not classified"). When a classification changes, the company's findings are computed
- * again (`recomputeCompanyFindings`).
+ * again (`recomputeCompanyFindings`). `companies.findings_basis` records the classification and the configuration version
+ * a company's stored findings were computed under, so the server finds a change to `company-types.json` or to the
+ * thresholds at its next start (#403).
  *
  * **The previous year end (decision 0018).** S2 covers the last twelve months, so it also reads the company's previous
  * year-end report (same consolidation, latest version) and the CPI. S3 compares the opening balance with that report
@@ -221,6 +223,51 @@ export async function companyClassification(
   );
 }
 
+/** What a company's findings depend on besides its reports, as stored in `companies.findings_basis`. */
+export function findingsBasis(config: Pick<VigilConfig, "version">, company: CompanyClassification): string {
+  return JSON.stringify({ config: config.version, company });
+}
+
+/**
+ * Record each company's current basis as the one its stored findings were computed under. Call it only when the
+ * findings of all the company's reports are up to date.
+ */
+export async function recordFindingsBasis(
+  db: Database,
+  companyCodes: readonly string[],
+  config: Pick<VigilConfig, "version">,
+  types?: ReadonlyMap<string, Pick<CompanyTypeEntry, "type">>,
+): Promise<void> {
+  for (const code of companyCodes) {
+    const basis = findingsBasis(config, await companyClassification(db, code, types));
+    await rows(db, "UPDATE companies SET findings_basis = $1 WHERE company_code = $2", [basis, code]);
+  }
+}
+
+/**
+ * The companies whose stored findings were computed under another classification or configuration version than the
+ * ones in force, or with no basis recorded, sorted by code. A change to the thresholds or to the reviewed company
+ * types comes with a new release and touches no report, so nothing else would compute these findings again.
+ */
+export async function companiesWithStaleFindings(
+  db: Database,
+  config: Pick<VigilConfig, "version">,
+  types: ReadonlyMap<string, Pick<CompanyTypeEntry, "type">> = companyTypes(),
+): Promise<string[]> {
+  const all = await rows(
+    db,
+    `SELECT company_code, main_sector_name, mkk_member_oid, findings_basis FROM companies
+     WHERE company_code IN (SELECT company_code FROM reports) ORDER BY company_code`,
+  );
+  const text = (v: unknown) => (v === null ? null : String(v));
+  return all
+    .filter((c) => {
+      const company = classifyCompany(text(c.main_sector_name), text(c.mkk_member_oid), types);
+      return c.findings_basis !== findingsBasis(config, company);
+    })
+    .map((c) => String(c.company_code));
+}
+
 export interface FindingsRefreshOptions {
   /** Thresholds to run the rules with; defaults to the active configuration file (`config/vigil.json`, #69). */
   config?: VigilConfig;
@@ -272,7 +319,16 @@ export async function computeAndStoreFindings(
       ? await findingContext(db, filing, options.cpi)
       : { priorYearEnd: null, cpi: options.cpi ?? shippedCpiSeries() };
   const signals = computeReportFindings(filing, config, { blocked, company, context });
-  return writeFindings(db, [disclosureId], signals, { configVersion: config.version, now: options.now });
+  const written = await writeFindings(db, [disclosureId], signals, { configVersion: config.version, now: options.now });
+  // One report speaks for the company only when it is the company's only one: with other reports, their findings may
+  // be older than this basis, so the record is left for `recomputeCompanyFindings`.
+  await rows(
+    db,
+    `UPDATE companies SET findings_basis = $1
+     WHERE company_code = $2 AND NOT EXISTS (SELECT 1 FROM reports WHERE company_code = $2 AND disclosure_id <> $3)`,
+    [findingsBasis(config, company), filing.company_code, BigInt(disclosureId)],
+  );
+  return written;
 }
 
 /**
@@ -294,5 +350,7 @@ export async function recomputeCompanyFindings(
   for (const r of ids) {
     await computeAndStoreFindings(db, Number(r.disclosure_id), { ...options, config, storeConfig: false });
   }
+  // After all reports, so an interrupted run is repeated at the next server start.
+  await recordFindingsBasis(db, companyCodes, config, options.companyTypes);
   return ids.length;
 }

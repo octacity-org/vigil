@@ -385,6 +385,12 @@ ALTER TABLE metrics ADD COLUMN IF NOT EXISTS derived BOOLEAN DEFAULT FALSE;
 ALTER TABLE metrics ALTER COLUMN derived SET NOT NULL;
 `,
   },
+  {
+    version: 12,
+    name: "companies.findings_basis (#403)",
+    // The classification and configuration version the company's stored findings were computed under; NULL until recorded.
+    sql: "ALTER TABLE companies ADD COLUMN IF NOT EXISTS findings_basis VARCHAR;",
+  },
 ];
 
 export const SCHEMA_VERSION_SQL = `

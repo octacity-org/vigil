@@ -4,7 +4,8 @@
  *
  * Start-up, in order: read the settings file (#195), open Zova and run its migrations, connect DuckDB (it migrates
  * itself), then start the processor, the collector (poller with downloads, #50; reconciler, #205) and the API. `/v1/ready`
- * answers 200 only between a finished start-up and the start of shutdown.
+ * answers 200 only between a finished start-up and the start of shutdown. Once ready, the findings computed under other
+ * thresholds or company types than this release's are computed again, one company per write job (#403).
  *
  * The processor runs the pending `report_stored` events through the write queue (#197): at start, after each
  * collector run that stored files, and every `PROCESS_EVERY_MS` for events stored by other means (`bun run import`).
@@ -15,6 +16,7 @@
  * cut off by the limit leaves the database as it was before it.
  */
 import { join } from "node:path";
+import type { CompanyTypeEntry } from "@vigil/core";
 import { createApp, DEFAULT_PORT, type Routes, type RunningServer, serve } from "./api/app.ts";
 import { companyRoutes } from "./api/companies.ts";
 import { Downloads, downloadRoutes } from "./api/downloads.ts";
@@ -28,6 +30,7 @@ import { settingsRoutes } from "./api/settings.ts";
 import { statementRoutes } from "./api/statements.ts";
 import { storageRoutes } from "./api/storage.ts";
 import { type CompanyRefresh, refreshCompanyMetadata } from "./company-refresh.ts";
+import { loadConfig } from "./config.ts";
 import type { LinkResult } from "./corrections.ts";
 import { close, connect, type Database, readerOf } from "./db.ts";
 import type { KapClient } from "./kap.ts";
@@ -37,6 +40,7 @@ import { quarterDownloads } from "./quarter-downloads.ts";
 import { QueueClosedError, WriteQueue } from "./queue.ts";
 import { type Reconciliation, startReconciling } from "./reconcile.ts";
 import type { PendingDownloads } from "./report-downloads.ts";
+import { companiesWithStaleFindings, recomputeCompanyFindings } from "./report-findings.ts";
 import { defaultSettingsPath, readSettings, type StoredSettings } from "./settings.ts";
 import { migrateStore } from "./store-schema.ts";
 import { openStore, type Store, upgradeMessage } from "./zova.ts";
@@ -73,6 +77,8 @@ export interface ServerOptions {
    * otherwise. Replaceable in tests.
    */
   refreshCompanies?: ((db: Database, store: Store, write: WriteQueue["add"]) => Promise<CompanyRefresh>) | null;
+  /** The reviewed company types; `data/company-types.json` by default. Replaceable in tests. */
+  companyTypes?: ReadonlyMap<string, Pick<CompanyTypeEntry, "type">>;
   /** Current time; replaceable in tests. */
   now?: () => Date;
   /** Extra API routes (#78). */
@@ -138,7 +144,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
   );
 
   // The processor: one run at a time; a request during a run asks for one more run after it.
-  const handle = loadInto(db);
+  const handle = loadInto(db, { companyTypes: options.companyTypes });
   let processing: Promise<void> | null = null;
   let again = false;
   let stopping = false;
@@ -180,7 +186,11 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       : options.collect === false
         ? null
         : (d: Database, s: Store, write: WriteQueue["add"]) =>
-            refreshCompanyMetadata(d, s, { kap: options.kap, write });
+            refreshCompanyMetadata(d, s, {
+              kap: options.kap,
+              write,
+              findings: { companyTypes: options.companyTypes },
+            });
   let companiesDue = true;
   let companiesNextAt = 0;
   let companiesRun: Promise<void> | null = null;
@@ -309,6 +319,26 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
   ready = true;
   log("info", "server started", { url: api.url, data_dir: dataDir, collect: options.collect !== false });
 
+  // Findings computed under other thresholds or company types than this release's (#403). In the background, one job
+  // per company: the API answers meanwhile and other writes take their turn; what is left is done at the next start.
+  const refreshFindings = async (): Promise<void> => {
+    const config = loadConfig();
+    const stale = await queue.add("find findings to compute again", () =>
+      companiesWithStaleFindings(db, config, options.companyTypes),
+    );
+    if (stale.length === 0) return;
+    log("info", "computing findings again", { companies: stale.length, config_version: config.version });
+    for (const code of stale) {
+      await queue.add("compute findings again", () =>
+        recomputeCompanyFindings(db, [code], { companyTypes: options.companyTypes }),
+      );
+    }
+    log("info", "findings computed again", { companies: stale.length });
+  };
+  const findingsRun = refreshFindings().catch((e) => {
+    if (!(e instanceof QueueClosedError)) log("error", "computing findings again failed", { error: describe(e) });
+  });
+
   let stopped: Promise<StopResult> | null = null;
   const stop = (stopOptions: { timeoutMs?: number } = {}): Promise<StopResult> => {
     stopped ??= (async () => {
@@ -319,8 +349,9 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       const steps: [string, () => Promise<unknown>][] = [
         ["collector", () => Promise.all(collectors.map((c) => c.stop()))],
         ["downloads", () => downloads?.stop() ?? Promise.resolve()],
-        // Closing the queue makes the processor's next job fail with QueueClosedError, which ends its run.
-        ["processor", () => Promise.all([queue.close(), processing ?? Promise.resolve()])],
+        // Closing the queue makes the next job of the processor, and of the findings computed again, fail with
+        // QueueClosedError, which ends their run.
+        ["processor", () => Promise.all([queue.close(), processing ?? Promise.resolve(), findingsRun])],
         // It reads the archive (the sector reading); its update finds the queue closed and is dropped.
         ["company metadata", () => companiesRun ?? Promise.resolve()],
         ["api", () => api.stop()],

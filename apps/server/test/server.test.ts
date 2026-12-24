@@ -181,13 +181,19 @@ describe("graceful shutdown (#198)", () => {
     server = await start();
     await server.processed();
     let release: () => void = () => {};
+    let started: () => void = () => {};
+    const running = new Promise<void>((r) => {
+      started = r;
+    });
     const long = server.queue.add(
       "stuck job",
       () =>
         new Promise<void>((r) => {
           release = r;
+          started();
         }),
     );
+    await running; // after the jobs of the start-up
     const stopping = server.stop({ timeoutMs: 1_000 });
     await Bun.sleep(0);
     const limit = timers.find((t) => t.ms === 1_000);
