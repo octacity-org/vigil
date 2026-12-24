@@ -59,7 +59,17 @@ beforeEach(() => {
 afterEach(async () => {
   if (server !== null) await server.stop({ timeoutMs: 5_000 });
   server = null;
-  rmSync(dataDir, { recursive: true, force: true });
+  // DuckDB keeps the file open until its last query result is collected, and Windows cannot delete an open file.
+  for (let i = 0; ; i++) {
+    Bun.gc(true);
+    try {
+      rmSync(dataDir, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (i === 20) throw e;
+      await Bun.sleep(50);
+    }
+  }
 });
 
 describe("start-up", () => {
@@ -203,8 +213,6 @@ describe("graceful shutdown (#198)", () => {
     await long;
     close(server.db);
     server.store.close();
-    // DuckDB keeps the file open until its last query result is collected; Windows cannot delete an open file.
-    Bun.gc(true);
     server = null;
   });
 });
