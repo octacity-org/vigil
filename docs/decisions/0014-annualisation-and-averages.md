@@ -32,6 +32,7 @@ Option 2. Flows are never multiplied.
 - In a year-end report TTM is the reported full year.
 - CPI is the TÜİK series ingested in #47. The adjustment factor is CPI(current period end) / CPI(previous year end), and it is shown with the result.
 - If the previous year-end report or the CPI value is missing, the ratio is "not computable" with the missing input named.
+- **Companies that do not restate** (functional currency not TL, such as EREGL and THYAO) are not under IAS 29: their previous year-end figures appear unchanged in the next report. Their amounts are added and subtracted as filed, without a CPI factor (#514). The filings say which case it is: a balance both reports show for the same date is either multiplied by the CPI or unchanged. On 2026/2 this is 37 of 629 general-template companies.
 - **Averages** of balance sheet items = (current period end + previous year end) / 2, both taken from the current report, so both are in the same prices. Ratios that use a balance are shown with both the period-end and the average balance, labelled.
 - **Day counts** use 365 days and TTM flows.
 

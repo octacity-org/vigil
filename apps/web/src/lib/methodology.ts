@@ -67,7 +67,7 @@ export const FINDING_DEFINITIONS: readonly FindingDefinition[] = [
     measures:
       "Son 12 ayın dönem kârı (veya zararı) ile işletme faaliyetlerinden nakit akışı arasındaki farkı, ortalama toplam varlıklara oranla ölçer.",
     formula:
-      "Tahakkuk oranı = (net kâr − işletme nakit akışı) / ortalama toplam varlıklar. Akışlar son 12 aydır: cari dönem + önceki tam yıl × TÜFE katsayısı − önceki yılın aynı dönemi. Net parasal pozisyon (TMS 29) ve kârdan nakde köprü ayrıca gösterilir.",
+      "Tahakkuk oranı = (net kâr − işletme nakit akışı) / ortalama toplam varlıklar. Akışlar son 12 aydır: cari dönem + önceki tam yıl × TÜFE katsayısı − önceki yılın aynı dönemi (enflasyon düzeltmesi yapmayan şirketlerde katsayı uygulanmaz). Net parasal pozisyon (TMS 29) ve kârdan nakde köprü ayrıca gösterilir.",
     thresholds:
       "Varsayılan yapılandırma (config/vigil.json → s2_profit_cash): tahakkuk oranı ≥ %7,5, yılbaşından itibaren hasılat ≥ 100 mn TL. Zarar eden şirketler de dahildir. Önceki yıl sonu raporu veya TÜFE değeri yoksa oran hesaplanamaz ve bulgu oluşmaz.",
     decisions: ["0013", "0014", "0018"],

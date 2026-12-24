@@ -34,6 +34,7 @@ import {
   detectCashProfitQualityDivergence,
   detectGrossMarginDeviation,
   detectRestatementTripwire,
+  FINDING_RULES_VERSION,
   type FindingContext,
   type IsoDate,
   isRealSectorFiling,
@@ -225,7 +226,7 @@ export async function companyClassification(
 
 /** What a company's findings depend on besides its reports, as stored in `companies.findings_basis`. */
 export function findingsBasis(config: Pick<VigilConfig, "version">, company: CompanyClassification): string {
-  return JSON.stringify({ config: config.version, company });
+  return JSON.stringify({ rules: FINDING_RULES_VERSION, config: config.version, company });
 }
 
 /**

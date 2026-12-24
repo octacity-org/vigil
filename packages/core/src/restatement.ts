@@ -4,6 +4,7 @@
  */
 import { type CpiSeries, cpiFactor, monthEnding } from "./cpi.ts";
 import type { ParsedFiling, ParsedFinancialFact } from "./parser.ts";
+import { balancesOf, restatesForInflation } from "./price-basis.ts";
 import { notComputable, ok, type Result } from "./result.ts";
 import type { FindingContext } from "./signals.ts";
 import { applyFactor } from "./ttm.ts";
@@ -60,15 +61,18 @@ export function restatedLines(filing: ParsedFiling, context: FindingContext): Re
       "balance_sheet:prior_year_report",
     ]);
   }
-  const factor = cpiFactor(context.cpi, end, priorEnd);
-  if (factor.status !== "ok") return { status: "not_computable", reason: factor.reason };
+  // A company that does not restate for inflation shows its earlier figures as filed (#514).
+  const cpi = restatesForInflation(balancesOf(filing), balancesOf(prior)) ? context.cpi : null;
+  const factor = cpi === null ? null : cpiFactor(cpi, end, priorEnd);
+  if (factor !== null && factor.status !== "ok") return { status: "not_computable", reason: factor.reason };
 
   // A line is the same row with the same label; a row that changed meaning is not compared.
   const key = (f: ParsedFinancialFact) => `${f.row_id}|${f.label_tr}`;
   const before = new Map(previous.map((f) => [key(f), f]));
   const now = new Set(restated.map(key));
   const line = (r: ParsedFinancialFact | undefined, p: ParsedFinancialFact | undefined): RestatedLine => {
-    const expected = p ? applyFactor(p.normalized_value_tl, factor.factor) : 0n;
+    const filed = p?.normalized_value_tl ?? 0n;
+    const expected = factor === null ? filed : applyFactor(filed, factor.factor);
     const change = (r?.normalized_value_tl ?? 0n) - expected;
     const unit = [r, p].reduce((u, f) => (f && f.scale_multiplier > u ? f.scale_multiplier : u), 1n);
     const slack = Number(RESTATEMENT_TOLERANCE.units * unit) + RESTATEMENT_TOLERANCE.share * Math.abs(Number(expected));
@@ -94,8 +98,12 @@ export function restatedLines(filing: ParsedFiling, context: FindingContext): Re
   return ok(lines);
 }
 
-/** The CPI factor between two balance sheets, as a step and as the text other formulas use. */
-export function restatementCpi(filing: ParsedFiling, prior: ParsedFiling, cpi: CpiSeries) {
+/**
+ * The CPI factor between two balance sheets, as a step and as the text other formulas use; both null when the company
+ * does not restate for inflation (`cpi` null, #514).
+ */
+export function restatementCpi(filing: ParsedFiling, prior: ParsedFiling, cpi: CpiSeries | null) {
+  if (cpi === null) return { formula: null, step: null };
   const month = (f: ParsedFiling) => {
     const end = f.facts.find((x) => x.statement_type === "BALANCE_SHEET" && x.column_class === CURRENT)?.period_end;
     return monthEnding(end ?? "") ?? "";

@@ -29,14 +29,15 @@ export interface TtmInputs {
   priorFullYear: Input<bigint>;
   /** Period end of the previous year-end report; null if that report is not available. */
   priorFullYearEnd: IsoDate | null;
-  cpi: CpiSeries;
+  /** Null for a company that does not restate for inflation (`restatesForInflation`, #514): no factor is applied. */
+  cpi: CpiSeries | null;
 }
 
 export interface Ttm {
   value: bigint;
   /** True when the current report covers a full fiscal year, so the TTM is the reported value. */
   from_full_year_report: boolean;
-  /** CPI(current period end) / CPI(previous year end); null for a full-year report. */
+  /** CPI(current period end) / CPI(previous year end); null for a full-year report or without restatement. */
   cpi_factor: Fraction | null;
   /** The previous full year in current prices, rounded to whole TL; null for a full-year report. */
   prior_full_year_adjusted: bigint | null;
@@ -98,14 +99,15 @@ export function ttmFlow(i: TtmInputs): Result<Ttm> {
     );
   }
 
-  const f = cpiFactor(i.cpi, i.period.end, i.priorFullYearEnd);
-  if (f.status !== "ok") return { status: "not_computable", reason: f.reason };
+  const f = i.cpi === null ? null : cpiFactor(i.cpi, i.period.end, i.priorFullYearEnd);
+  if (f !== null && f.status !== "ok") return { status: "not_computable", reason: f.reason };
 
-  const adjusted = applyFactor(c.values[priorFullYear] as bigint, f.factor);
+  const filed = c.values[priorFullYear] as bigint;
+  const adjusted = f === null ? filed : applyFactor(filed, f.factor);
   return ok({
     value: (c.values[i.name] as bigint) + adjusted - (c.values[priorYearToDate] as bigint),
     from_full_year_report: false,
-    cpi_factor: f.factor,
+    cpi_factor: f === null ? null : f.factor,
     prior_full_year_adjusted: adjusted,
   });
 }

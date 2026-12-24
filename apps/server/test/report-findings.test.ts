@@ -287,6 +287,8 @@ function allThreeRulesFiling(
   };
 }
 
+/** The balance sheet total at 31.12.2025 in its own prices: × 129.99 / 110.386963 it is the 900,000k of 2026/2 (#514). */
+const EQUITY = 764_276;
 /** The company's 2025/4 report, for S2: profit 300,000k and operating cash flow 100,000k for the year. */
 function yearEndFiling(
   o: { disclosureId?: number; ticker?: string; assets?: number; profit?: number } = {},
@@ -308,12 +310,12 @@ function yearEndFiling(
         role: "210015",
         headers: ["Cari Dönem <br>31.12.2025", "Önceki Dönem <br>31.12.2024"],
         rows: [
-          { row: 129, label: "TOPLAM VARLIKLAR", values: { 4: o.assets ?? 900_000 } },
-          { row: 244, label: "Ana Ortaklığa Ait Özkaynaklar", values: { 4: 900_000 } },
-          { row: 245, label: "Ödenmiş Sermaye", values: { 4: 900_000 - profit } },
+          { row: 129, label: "TOPLAM VARLIKLAR", values: { 4: o.assets ?? EQUITY } },
+          { row: 244, label: "Ana Ortaklığa Ait Özkaynaklar", values: { 4: EQUITY } },
+          { row: 245, label: "Ödenmiş Sermaye", values: { 4: EQUITY - profit } },
           { row: 294, label: "Net Dönem Karı veya Zararı", values: { 4: profit } },
-          { row: 296, label: "TOPLAM ÖZKAYNAKLAR", values: { 4: 900_000 } },
-          { row: 297, label: "TOPLAM KAYNAKLAR", values: { 4: 900_000 } },
+          { row: 296, label: "TOPLAM ÖZKAYNAKLAR", values: { 4: EQUITY } },
+          { row: 297, label: "TOPLAM KAYNAKLAR", values: { 4: EQUITY } },
         ],
       },
       {
@@ -732,7 +734,7 @@ describe("S2 follows the previous year-end report (decision 0018, #67)", () => {
   });
 
   test("a year end that fails a blocking check is not used", async () => {
-    await process(yearEndFiling({ assets: 800_000 })); // 800,000k assets against 900,000k liabilities and equity
+    await process(yearEndFiling({ assets: 800_000 })); // against 764,276k of liabilities and equity
     await process(allThreeRulesFiling());
     expect(await s2()).toEqual([]);
   });

@@ -9,6 +9,7 @@ import { type CpiSeries, cpiFactor, monthEnding } from "./cpi.ts";
 import { previousDay } from "./dates.ts";
 import { accrualRatio } from "./metrics.ts";
 import type { ParsedFiling, ParsedFinancialFact } from "./parser.ts";
+import { balancesOf, restatesForInflation } from "./price-basis.ts";
 import { type Calculation, readValue } from "./provenance.ts";
 import { restatedLines, restatementCpi } from "./restatement.ts";
 import { collect, notComputable, notReported, ok, type Result } from "./result.ts";
@@ -70,6 +71,12 @@ export interface SignalObject {
   calculation: Calculation;
   llm_constraints: { allow_price_commentary: boolean; allow_external_causal_claims: boolean };
 }
+
+/**
+ * Raise it when a change to the rules' code can change a finding while the configuration stays the same. The server
+ * then computes the stored findings again at its next start (#403). 2: no CPI for companies that do not restate (#514).
+ */
+export const FINDING_RULES_VERSION = 2;
 
 /** A rule's definition: its methodology page and the configuration version it ran under (#69). */
 function definition(id: string, config: VigilConfig): Calculation["definition"] {
@@ -267,6 +274,15 @@ export function detectGrossMarginDeviation(
   return null;
 }
 
+/**
+ * The CPI series for bringing amounts of the previous year-end report to this report's prices; null when the company
+ * does not restate for inflation, so its amounts are used as filed (#514).
+ */
+export function cpiBetween(filing: ParsedFiling, context: FindingContext): CpiSeries | null {
+  const prior = context.priorYearEnd;
+  return prior === null || restatesForInflation(balancesOf(filing), balancesOf(prior)) ? context.cpi : null;
+}
+
 /** What S2 and S3 need from outside the report itself. */
 export interface FindingContext {
   /**
@@ -306,7 +322,7 @@ function ttmLine(
   name: string,
   cells: Omit<TtmLine, "ttm">,
   period: { start: string; end: string },
-  cpi: CpiSeries,
+  cpi: CpiSeries | null,
 ): TtmLine {
   const ttm = ttmFlow({
     name,
@@ -349,13 +365,9 @@ export function ttmAccrualRatio(filing: ParsedFiling, context: FindingContext): 
     ]);
   }
   const period = { start, end };
-  const netProfit = ttmLine("net_profit", profit, period, context.cpi);
-  const operatingCashFlow = ttmLine(
-    "operating_cash_flow",
-    flow("operating_cash_flow", CASH_FLOW_ROLES),
-    period,
-    context.cpi,
-  );
+  const cpi = cpiBetween(filing, context);
+  const netProfit = ttmLine("net_profit", profit, period, cpi);
+  const operatingCashFlow = ttmLine("operating_cash_flow", flow("operating_cash_flow", CASH_FLOW_ROLES), period, cpi);
   const totalAssets = canonicalFact(filing, rows, "total_assets", CURRENT);
   const totalAssetsPriorYearEnd = canonicalFact(filing, rows, "total_assets", COMPARATIVE);
   const parts = collect({
@@ -397,15 +409,17 @@ class TtmSteps {
     private readonly context: FindingContext,
     private readonly fullYear: boolean,
     private readonly period: { start: string; end: string },
+    /** Null when the company does not restate for inflation: the previous year counts as filed (#514). */
+    private readonly cpi: CpiSeries | null,
   ) {
     const prior = previousDay(period.start);
-    const index = (at: string) => context.cpi.values.get(monthEnding(at) ?? "")?.index;
-    this.cpiFormula = fullYear ? null : `${index(period.end)} / ${index(prior)}`;
-    if (!fullYear) {
+    const index = (at: string) => cpi?.values.get(monthEnding(at) ?? "")?.index;
+    this.cpiFormula = fullYear || cpi === null ? null : `${index(period.end)} / ${index(prior)}`;
+    if (this.cpiFormula !== null) {
       this.steps.push({
         id: "cpi_factor",
         label: `TÜFE katsayısı (TÜİK), ${period.end.slice(0, 7)} / ${prior.slice(0, 7)}`,
-        formula: this.cpiFormula as string,
+        formula: this.cpiFormula,
         result: (Number(index(period.end)) / Number(index(prior))).toFixed(6),
       });
     }
@@ -427,20 +441,20 @@ class TtmSteps {
     if (cells.current) this.value(id, `${label}, yılbaşından itibaren`, this.filing, cells.current);
     if (this.fullYear) return cells.current?.normalized_value_tl ?? 0n;
     if (cells.priorFullYear && this.context.priorYearEnd) {
-      this.value(`${id}_prior_year`, `${label}, önceki tam yıl`, this.context.priorYearEnd, cells.priorFullYear);
+      const text =
+        this.cpi === null ? `${label}, önceki tam yıl (enflasyon düzeltmesi yok)` : `${label}, önceki tam yıl`;
+      this.value(`${id}_prior_year`, text, this.context.priorYearEnd, cells.priorFullYear);
     }
     if (cells.priorYtd)
       this.value(`${id}_prior_ytd`, `${label}, önceki yılın aynı dönemi`, this.filing, cells.priorYtd);
     const terms = [
       cells.current && id,
-      cells.priorFullYear && `${id}_prior_year * ${this.cpiFormula}`,
+      cells.priorFullYear && (this.cpiFormula === null ? `${id}_prior_year` : `${id}_prior_year * ${this.cpiFormula}`),
       cells.priorYtd && `- ${id}_prior_ytd`,
     ].filter((t): t is string => !!t);
-    const factor = cpiFactor(this.context.cpi, this.period.end, previousDay(this.period.start));
-    const adjusted =
-      cells.priorFullYear && factor.status === "ok"
-        ? applyFactor(cells.priorFullYear.normalized_value_tl, factor.factor)
-        : 0n;
+    const factor = this.cpi === null ? null : cpiFactor(this.cpi, this.period.end, previousDay(this.period.start));
+    const filed = cells.priorFullYear?.normalized_value_tl ?? 0n;
+    const adjusted = factor?.status === "ok" ? applyFactor(filed, factor.factor) : filed;
     const total = (cells.current?.normalized_value_tl ?? 0n) + adjusted - (cells.priorYtd?.normalized_value_tl ?? 0n);
     this.computed(`${id}_ttm`, `${label}, son 12 ay`, terms.join(" + ").replaceAll("+ - ", "- "), total.toString());
     return total;
@@ -559,7 +573,7 @@ export function detectCashProfitQualityDivergence(
   const period = { start: profitCell.period_start as string, end: profitCell.period_end as string };
   const fullYear = isFullYear(period.start, period.end);
 
-  const out = new TtmSteps(filing, context, fullYear, period);
+  const out = new TtmSteps(filing, context, fullYear, period, cpiBetween(filing, context));
   const profitTtm = out.line("net_profit", "Dönem kârı (zararı)", netProfit);
   const cashTtm = out.line("operating_cash_flow", "İşletme faaliyetlerinden nakit akışı", operatingCashFlow);
   out.computed(
@@ -668,8 +682,9 @@ export function detectRestatementTripwire(
   const changed = compared.status === "ok" ? compared.value.filter((l) => l.changed) : null;
   const steps: Calculation["steps"] = [];
   const prior = context.priorYearEnd;
-  const cpi = compared.status === "ok" && prior !== null ? restatementCpi(filing, prior, context.cpi) : null;
-  if (cpi !== null) steps.push(cpi.step);
+  const cpi =
+    compared.status === "ok" && prior !== null ? restatementCpi(filing, prior, cpiBetween(filing, context)) : null;
+  if (cpi !== null && cpi.step !== null) steps.push(cpi.step);
   for (const l of lines) {
     const f = (l.restated ?? l.previous) as ParsedFinancialFact;
     const row = f.row_id.split("-").pop();
@@ -689,7 +704,8 @@ export function detectRestatementTripwire(
       });
     }
     // An empty cell has no step and no term: a line that is new, or no longer there, changes by its whole amount.
-    const terms = [l.restated && `restated_${row}`, l.previous && `previous_${row} * ${cpi.formula}`];
+    const factor = cpi.formula === null ? "" : ` * ${cpi.formula}`;
+    const terms = [l.restated && `restated_${row}`, l.previous && `previous_${row}${factor}`];
     steps.push({
       id: `change_${row}`,
       label: `${f.label_tr}: TÜFE düzeltmesi dışındaki değişim`,
