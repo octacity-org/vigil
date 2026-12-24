@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseKapXls } from "@vigil/core";
 import { CONFIG } from "../../../packages/core/test/helpers.ts";
-import { close, connect, loadFiling, rows } from "../src/db.ts";
+import { close, connect, loadFiling, readerOf, rows } from "../src/db.ts";
 import { emit } from "../src/events.ts";
 import { storeRawFile } from "../src/raw-files.ts";
 import {
@@ -133,7 +133,9 @@ describe("between two server starts", () => {
     }
     throw new Error(`not reached; log: ${logs.join(", ")}`);
   };
-  const rules = async (s: VigilServer) => (await rows(s.db, "SELECT rule FROM findings")).map((r) => r.rule);
+  // The server writes meanwhile, so the test reads on connections of its own (#483).
+  const read = (s: VigilServer, sql: string) => rows(readerOf(s.db), sql);
+  const rules = async (s: VigilServer) => (await read(s, "SELECT rule FROM findings")).map((r) => r.rule);
 
   test("done when: a changed type makes the company's S1 finding appear or disappear, without a rebuild", async () => {
     const store = openStore(dataDir);
@@ -151,7 +153,7 @@ describe("between two server starts", () => {
     store.close();
 
     let s = await restart("financial");
-    await until(async () => (await rows(s.db, "SELECT 1 FROM reports")).length === 1);
+    await until(async () => (await read(s, "SELECT 1 FROM reports")).length === 1);
     await until(() => logs.includes("processed reports"));
     await s.queue.add("member id", () => s.db.con.run(`UPDATE companies SET mkk_member_oid = '${MEMBER}'`));
     expect(await rules(s)).toEqual([]);
@@ -162,7 +164,7 @@ describe("between two server starts", () => {
 
     s = await restart("real_sector");
     await until(async () => (await fetch(`${s.url}/v1/ready`)).ok);
-    expect(await companiesWithStaleFindings(s.db, CONFIG, typed("real_sector"))).toEqual([]);
+    expect(await companiesWithStaleFindings(readerOf(s.db), CONFIG, typed("real_sector"))).toEqual([]);
     expect(logs).not.toContain("computing findings again"); // nothing changed, nothing computed
 
     s = await restart("financial");
