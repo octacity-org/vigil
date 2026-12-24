@@ -203,6 +203,8 @@ describe("graceful shutdown (#198)", () => {
     await long;
     close(server.db);
     server.store.close();
+    // DuckDB keeps the file open until its last query result is collected; Windows cannot delete an open file.
+    Bun.gc(true);
     server = null;
   });
 });

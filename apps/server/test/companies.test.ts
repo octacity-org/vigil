@@ -147,6 +147,7 @@ describe("updateCompanies", () => {
     const u = await updateCompanies(db, DISCLOSURES, SECTORS);
     expect(u.rows).toHaveLength(3);
     expect(await company("TSTHD")).toEqual({
+      findings_basis: null,
       mkk_member_oid: "oid-holding",
       stock_codes: ["TSTHD"],
       title: "IŞIK HOLDİNG A.Ş.",

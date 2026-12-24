@@ -6,7 +6,8 @@
  * member id (decision 0017). A KAP error is thrown before anything is written, so the metadata already there stays.
  *
  * S1 and S2 depend on the classification (#37), so the findings of every company whose classification changed are
- * computed again in the same write.
+ * computed again in the same write. A change to the reviewed company types or the thresholds is applied when the
+ * server starts (`companiesWithStaleFindings`, #403).
  */
 import { classifyCompany } from "@vigil/core";
 import { type CompanyUpdate, latestReports, publicationRange, updateCompanies } from "./companies.ts";
