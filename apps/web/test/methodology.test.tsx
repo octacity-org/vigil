@@ -59,12 +59,11 @@ describe("MethodologyPage", () => {
     expect(shown).toContain("Veri kontrolleri");
   });
 
-  test("S2 documents the current YTD rule and notes decision 0018 / #67 replacement", () => {
+  test("S2 documents decision 0018's rule over the last twelve months", () => {
     const s2 = FINDING_DEFINITIONS.find((f) => f.id === "profit_cash_divergence");
-    expect(s2?.formula).toContain("100 mn TL");
-    expect(s2?.formula).toContain("−100 mn TL");
+    expect(s2?.formula).toContain("son 12 ay");
+    expect(s2?.decisions).toContain("0018");
     expect(s2?.thresholds).toContain("s2_profit_cash");
-    expect(s2?.thresholds).toContain("#67");
   });
 
   test("both cash reconciliation checks are informational per decision 0003", () => {

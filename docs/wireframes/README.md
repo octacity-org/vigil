@@ -33,4 +33,4 @@ Shown when the local archive is empty: quarter checkboxes with estimated disk us
 
 ![First-run setup wireframe](./04-first-run.svg)
 
-Numbers taken from real filings (KATMR, AKENR and BIOEN 2026/2) match those filings, so a wireframe can also be read as a worked example.
+Numbers taken from real filings (KATMR, PATEK and BIOEN 2026/2) match those filings, so a wireframe can also be read as a worked example.

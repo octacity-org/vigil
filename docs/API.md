@@ -311,7 +311,7 @@ A reconnecting client sends `Last-Event-ID` and gets the events after it, then t
   "template": "general",
   "size": { "value": "-2596", "unit": "bps", "status": "ok" },
   "headline": "3 aylık brüt marj bir yıl önceki %47,50 seviyesinden %21,54 seviyesine geriledi.",
-  "config_version": "2026-11-01",
+  "config_version": "2026-12-25",
   "created_at": "2026-11-01T12:00:00Z"
 }
 ```
@@ -326,7 +326,7 @@ The `title` is a short Turkish label for the rule, shared by the list and detail
 
 `size` is what lists sort by. `headline` describes the change for the specific finding. It never says what to do.
 
-`GET /v1/findings` lists the findings under the configuration in force (`config_version`). Filters, each optional and combined: `rule`, `template` (the report's template family), `quarter` (`2026-2`) and `company` (any code of the ticker group). `sort` is `size` or `date` (the report's publication time); the default `-size` puts the largest first. `size` sorts by the rank score, which is comparable within a rule only (S1 basis points, S2 TL, S3 a count), so sort by size with a `rule` filter.
+`GET /v1/findings` lists the findings under the configuration in force (`config_version`). Filters, each optional and combined: `rule`, `template` (the report's template family), `quarter` (`2026-2`) and `company` (any code of the ticker group). `sort` is `size` or `date` (the report's publication time); the default `-size` puts the largest first. `size` sorts by the rank score, which is comparable within a rule only (S1 basis points, S2 the accrual ratio of decision 0018, S3 a count), so sort by size with a `rule` filter.
 
 ### Finding (detail)
 
@@ -348,13 +348,13 @@ The list item plus `calculation` (as in [Calculation](#calculation)), `threshold
   "template": "general",
   "size": { "value": "-2596", "unit": "bps", "status": "ok" },
   "headline": "3 aylık brüt marj bir yıl önceki %47,50 seviyesinden %21,54 seviyesine geriledi.",
-  "config_version": "2026-11-01",
+  "config_version": "2026-12-25",
   "created_at": "2026-11-01T12:00:00Z",
   "thresholds": { "min_revenue_try": "100000000", "min_abs_change_bps": 1000, "min_effect_share": 0.01, "effect_denominator": "total_assets" },
   "methodology_url": "/methodology/gross_margin_change",
   "calculation": {
     "formula": "(gross_profit_q / revenue_q - gross_profit_q_prior / revenue_q_prior) * 10000",
-    "definition": { "id": "gross_margin_change", "version": "2026-11-01", "url": "/methodology/gross_margin_change" },
+    "definition": { "id": "gross_margin_change", "version": "2026-12-25", "url": "/methodology/gross_margin_change" },
     "steps": [
       {
         "id": "gross_profit_q",

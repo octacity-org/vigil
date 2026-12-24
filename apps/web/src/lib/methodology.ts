@@ -64,11 +64,12 @@ export const FINDING_DEFINITIONS: readonly FindingDefinition[] = [
     id: "profit_cash_divergence",
     code: "S2",
     title: "S2 — Kâr–nakit ayrışması",
-    measures: "Raporlanan dönem kârı ile faaliyetlerden elde edilen nakit akışı arasındaki ayrışmayı ölçer.",
+    measures:
+      "Son 12 ayın dönem kârı (veya zararı) ile işletme faaliyetlerinden nakit akışı arasındaki farkı, ortalama toplam varlıklara oranla ölçer.",
     formula:
-      "Mevcut kural (kümülatif / yıl başından bu yana): net dönem kârı ≥ 100 mn TL iken işletme faaliyetlerinden nakit akışı ≤ −100 mn TL (TMS 29 net parasal pozisyon ayrıca gösterilir).",
+      "Tahakkuk oranı = (net kâr − işletme nakit akışı) / ortalama toplam varlıklar. Akışlar son 12 aydır: cari dönem + önceki tam yıl × TÜFE katsayısı − önceki yılın aynı dönemi. Net parasal pozisyon (TMS 29) ve kârdan nakde köprü ayrıca gösterilir.",
     thresholds:
-      "Varsayılan yapılandırma (config/vigil.json → s2_profit_cash): asgari kümülatif net kâr = 100 mn TL, azami kümülatif işletme nakit akışı = −100 mn TL. Karar 0018'deki son 12 ay (TTM) tahakkuk oranı ≥ %7,5 tetikleyicisi henüz devrede değildir; #67 ile bunun yerini alacaktır.",
+      "Varsayılan yapılandırma (config/vigil.json → s2_profit_cash): tahakkuk oranı ≥ %7,5, yılbaşından itibaren hasılat ≥ 100 mn TL. Zarar eden şirketler de dahildir. Önceki yıl sonu raporu veya TÜFE değeri yoksa oran hesaplanamaz ve bulgu oluşmaz.",
     decisions: ["0013", "0014", "0018"],
   },
   {

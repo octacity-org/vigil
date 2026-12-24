@@ -144,7 +144,7 @@ The output of the rules (S1–S3, `packages/core/src/signals.ts`), named as in `
 | `id` | VARCHAR | API id, e.g. `2026-2-KATMR-gross_margin_change` |
 | `rule` | VARCHAR | `gross_margin_change` (S1), `profit_cash_divergence` (S2), `restated_comparatives` (S3) |
 | `company_code`, `disclosure_id`, `year`, `quarter` | | The report it was found in |
-| `size_value`, `size_unit` | VARCHAR | Size of the change, exact text: S1 in `bps`, S2 in `TRY` (profit minus operating cash flow), S3 as a `count` of restated balance sheet lines |
+| `size_value`, `size_unit` | VARCHAR | Size of the change, exact text: S1 in `bps`, S2 in `TRY` (profit minus operating cash flow over the last twelve months), S3 as a `count` of restated balance sheet lines |
 | `rank_score` | DOUBLE | What a list sorts by within a rule |
 | `summary` | VARCHAR | JSON of the rule's summary numbers; amounts as text, exact |
 | `formula` | VARCHAR | How the rule computed it |
@@ -158,7 +158,8 @@ Primary key: `(rule, disclosure_id, config_version)`.
 - A run over a set of reports replaces their findings under its config version in one transaction: a finding found again keeps its `created_at`, one no longer found is removed, and findings of other reports or other config versions stay. A rerun never adds duplicates.
 - Loading a report again, or removing it, removes its findings and their steps.
 - **Computing (#210).** The processor computes a report's findings right after loading it and computing its metrics ([`report-findings.ts`](../apps/server/src/report-findings.ts)), from its own rows in DuckDB (`reports`, `facts`, `check_results`), and records the active configuration in `config_versions` (#187). A report that fails a blocking check (`severity = 'blocking' AND status = 'fail'`, known filing errors included) or has values without any check rows produces no findings.
-- On 2026/2 (246 files): 46 S1, 9 S2 and 2 S3 findings; KATMR's S1 is -2596 bps.
+- S2 covers the last twelve months (decision 0018), so it also reads the company's previous year-end report. When a year-end report is loaded, corrected or removed, the findings of the reports that use it are computed again. A year-end report that fails a blocking check is not used.
+- S2's `rank_score` is the accrual ratio in percent, not its TL size, so a large company does not come first only for its size.
 
 ### `finding_steps` and `finding_inputs` — the calculation of each finding (#186)
 

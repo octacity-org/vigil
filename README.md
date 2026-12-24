@@ -13,7 +13,7 @@ Vigil scans the quarterly financial statements of Borsa Istanbul companies on [K
 3. **Check** subtotals and cross-statement reconciliation before computing anything.
 4. **Signal** material changes with rule-based checks:
    - **S1 – Gross margin break:** 3-month gross margin against the same quarter last year.
-   - **S2 – Profit–cash divergence:** profit and cash components side by side, accrual ratio.
+   - **S2 – Profit–cash divergence:** twelve-month profit against operating cash flow, as a share of average total assets, with the full bridge from profit to cash.
    - **S3 – Restated comparatives:** prior-period figures changed in the balance sheet.
 
 Every signal carries its inputs, its calculation steps and its source (file, statement, row, column).
@@ -82,7 +82,7 @@ Draw the 50-finding precision sample after the thresholds and the findings popul
 bun run sample-findings
 ```
 
-The default seed, `vigil-50-2026-11-01-round-1`, belongs to configuration version `2026-11-01`. The command opens
+The default seed, `vigil-50-2026-12-25-round-1`, belongs to configuration version `2026-12-25`. The command opens
 `data/vigil.duckdb` read-only and writes `labeler-a.csv`, `labeler-b.csv` and `sample.json` under the ignored local
 directory `reports/labeling/`. The CSVs contain the same 50 findings in different deterministic orders and no
 KAP-derived financial amounts. `sample.json` records the seed, configuration hash, population hash and the sampled
@@ -98,7 +98,7 @@ Copy-Item reports/labeling/sample.json docs/validation/round-1/sample.json
 For another output directory or database, PowerShell can use one line:
 
 ```powershell
-bun run sample-findings --db data/vigil.duckdb --out reports/labeling/round-1 --seed vigil-50-2026-11-01-round-1
+bun run sample-findings --db data/vigil.duckdb --out reports/labeling/round-1 --seed vigil-50-2026-12-25-round-1
 ```
 
 Or use PowerShell's backtick continuation:
