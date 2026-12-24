@@ -39,7 +39,7 @@ describe("the inputs table on the card", () => {
   test("one row per input, in the calculation's order", async () => {
     const html = await card();
     expect([...html.matchAll(/<tr data-input="(\w+)">/g)].map((m) => m[1])).toEqual(INPUTS.map((s) => s.id));
-    expect(INPUTS).toHaveLength(4);
+    expect(INPUTS).toHaveLength(5);
   });
 
   test.each(INPUTS.map((s) => [s.id]))("%s: its value opens its source, and it has a working KAP link", async (id) => {

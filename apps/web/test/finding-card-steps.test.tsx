@@ -56,7 +56,7 @@ describe("the steps", () => {
     expect(text(html)).toContain(`Formül: ${findingDetail.calculation.formula}`);
   });
 
-  test("the last step is the finding's size, also shown formatted", async () => {
+  test("the step that gives the finding's size is also shown formatted", async () => {
     const html = await card();
     expect(text(step(html, "change_bps"))).toMatch(/= -2596 \(-25,96 yüzde puan\)$/);
     expect(text(html)).toContain("Değişim -25,96 yüzde puan");
@@ -71,6 +71,10 @@ describe("an analyst can redo the KATMR S1 result from the card", () => {
     expect(margin.toFixed(6)).toBe(result(html, "margin_q"));
     expect(prior.toFixed(6)).toBe(result(html, "margin_q_prior"));
     expect(String(Math.round((margin - prior) * 10_000))).toBe(result(html, "change_bps"));
+    // The second condition (decision 0015): the change in TL, as a share of total assets.
+    const effect = amount(html, "gross_profit_q") - prior * amount(html, "revenue_q");
+    expect(String(Math.round(effect))).toBe(result(html, "margin_effect"));
+    expect((effect / amount(html, "total_assets")).toFixed(6)).toBe(result(html, "effect_share"));
   });
 });
 
@@ -86,6 +90,8 @@ describe("rule and thresholds", () => {
     expect(out).toContain(`Eşik sürümü ${findingDetail.config_version}`);
     expect(out).toContain("min_revenue_try = 100.000.000");
     expect(out).toContain("min_abs_change_bps = 1.000");
+    expect(out).toContain("min_effect_share = 0,01");
+    expect(out).toContain("effect_denominator = total_assets");
   });
 });
 

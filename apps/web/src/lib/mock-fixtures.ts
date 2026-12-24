@@ -249,7 +249,12 @@ const findingDefinition = { id: "gross_margin_change", version: "2026-11-01", ur
 
 export const findingDetail: FindingDetail = {
   ...finding,
-  thresholds: { min_revenue_try: "100000000", min_abs_change_bps: 1000 },
+  thresholds: {
+    min_revenue_try: "100000000",
+    min_abs_change_bps: 1000,
+    min_effect_share: 0.01,
+    effect_denominator: "total_assets",
+  },
   methodology_url: findingDefinition.url,
   calculation: {
     formula: "(gross_profit_q / revenue_q - gross_profit_q_prior / revenue_q_prior) * 10000",
@@ -277,6 +282,19 @@ export const findingDetail: FindingDetail = {
         label: "Değişim (baz puan)",
         formula: "(margin_q - margin_q_prior) * 10000",
         result: "-2596",
+      },
+      {
+        id: "margin_effect",
+        label: "Marj değişiminin TL etkisi",
+        formula: "gross_profit_q - gross_profit_q_prior / revenue_q_prior * revenue_q",
+        result: "-228348769",
+      },
+      { id: "total_assets", label: "Toplam varlıklar, dönem sonu", value: cell(assets, balance) },
+      {
+        id: "effect_share",
+        label: "Etkinin toplam varlıklara oranı",
+        formula: "margin_effect / total_assets",
+        result: "-0.015434",
       },
     ],
   },

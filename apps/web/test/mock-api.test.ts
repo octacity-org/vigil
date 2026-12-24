@@ -74,6 +74,9 @@ describe("values trace to the golden file and docs/API.md", () => {
       revenue_q_prior: "694991758",
       margin_q_prior: "0.475035",
       change_bps: "-2596",
+      margin_effect: "-228348769",
+      total_assets: "14795418421",
+      effect_share: "-0.015434",
     });
   });
 

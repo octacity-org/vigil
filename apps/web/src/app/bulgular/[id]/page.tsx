@@ -12,7 +12,11 @@ export const dynamic = "force-dynamic";
 
 /** Thresholds as `name = value`, numbers in Turkish digits grouping; the names are the configuration's. */
 const thresholdText = (value: string | number) =>
-  /^-?\d+$/.test(String(value)) ? new Intl.NumberFormat("tr-TR").format(BigInt(value)) : String(value);
+  /^-?\d+$/.test(String(value))
+    ? new Intl.NumberFormat("tr-TR").format(BigInt(value))
+    : typeof value === "number"
+      ? new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 }).format(value)
+      : value;
 
 /**
  * Finding card (#83, #247): what changed, and the calculation step by step so anyone can redo it: each input with
