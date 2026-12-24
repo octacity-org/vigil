@@ -28,6 +28,7 @@
  */
 import {
   accrualRatio,
+  type BalanceAt,
   type CpiSeries,
   capexToDepreciation,
   cashRatio,
@@ -53,6 +54,7 @@ import {
   pyRound,
   quickRatio,
   type Result,
+  restatesForInflation,
   type ThreeMonth,
   threeMonthFlow,
   ttmFlow,
@@ -89,6 +91,8 @@ export interface ReportCells {
   quarter: number;
   consolidation_type: string;
   template_family: string;
+  /** What one unit of the report's figures is in TL (1, 1,000 or 1,000,000). */
+  scale_multiplier: bigint;
   cells: Map<string, Cell>;
 }
 
@@ -99,7 +103,7 @@ export async function readReportCells(db: Database, disclosureId: number): Promi
   const id = BigInt(disclosureId);
   const [r] = await rows(
     db,
-    "SELECT company_code, year, quarter, consolidation_type, template_family FROM reports WHERE disclosure_id = $1",
+    "SELECT company_code, year, quarter, consolidation_type, template_family, scale_multiplier::VARCHAR AS scale FROM reports WHERE disclosure_id = $1",
     [id],
   );
   if (r === undefined) return null;
@@ -128,8 +132,26 @@ export async function readReportCells(db: Database, disclosureId: number): Promi
     quarter: Number(r.quarter),
     consolidation_type: String(r.consolidation_type),
     template_family: String(r.template_family),
+    scale_multiplier: BigInt(String(r.scale)),
     cells,
   };
+}
+
+/** The balances that say whether the company restates for inflation (`PRICE_BASIS_ITEMS`: rows 129, 296 and 4). */
+function balances(report: ReportCells): BalanceAt[] {
+  return [129, 296, 4].flatMap((row) =>
+    [CURRENT, PRIOR].flatMap((column) => {
+      const c = report.cells.get(key(BALANCE_SHEET, row, column));
+      return c === undefined
+        ? []
+        : [{ item: String(row), date: c.period_end, value: c.value, unit: report.scale_multiplier }];
+    }),
+  );
+}
+
+/** The CPI for bringing amounts of `earlier` to the prices of `later`; null when the company does not restate (#514). */
+function cpiBetween(later: ReportCells, earlier: ReportCells | null, cpi: CpiSeries): CpiSeries | null {
+  return earlier === null || restatesForInflation(balances(later), balances(earlier)) ? cpi : null;
 }
 
 /** An input read from one cell: its value (or "not reported") and where it was read. */
@@ -198,6 +220,7 @@ function quarterReader(
   const previous = (priorYear ? context.priorYearQuarter3 : context.previousQuarter) ?? null;
   const currentRole = usePriorEnd ? incomeRole(current) : role;
   const previousRole = incomeRole(previous);
+  const cpi = current ? cpiBetween(current, previous, context.cpi) : context.cpi;
   const suffix = priorYear ? ":prior_year" : "";
   return (row: number, name: string): QuarterFlow => {
     const code = `${name}:three_month${suffix}`;
@@ -259,7 +282,7 @@ function quarterReader(
       current: cell.value,
       previous: prev?.value,
       previousEnd: prev?.period_end,
-      cpi: context.cpi,
+      cpi,
     });
     if (flow.status === "not_computable" && priorYear) {
       // Match the stored input codes without changing date-specific CPI needs.
@@ -293,7 +316,11 @@ function quarterCalculation<T>(result: Result<T>, parts: QuarterFlow[], operatio
   const terms = parts.map(({ code, inputs, flow }) => {
     if (!flow) return code;
     const [current, previous] = inputs;
-    if (current && previous) return `(${current.code} - round(${previous.code} × CPI)) (${flow.source})`;
+    if (current && previous) {
+      return flow.cpi_factor === null
+        ? `(${current.code} - ${previous.code}) (${flow.source})`
+        : `(${current.code} - round(${previous.code} × CPI)) (${flow.source})`;
+    }
     return `${code} (${flow.source})`;
   });
   let formula = terms.join(operation);
@@ -689,6 +716,8 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
         [...prior.cells.entries()].find(([k]) => k.endsWith(`|${CURRENT}`))?.[1].period_end ??
         null;
     }
+    const priceCpi = cpiBetween(report, prior, context.cpi);
+    const adjustment = priceCpi === null ? "" : " × CPI(period end) / CPI(previous year end)";
     const ttm = ttmFlow({
       name: "ebitda_a",
       current: ebitdaAValue,
@@ -696,7 +725,7 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
       priorYearToDate: priorYtd,
       priorFullYear: priorFull,
       priorFullYearEnd: priorEnd,
-      cpi: context.cpi,
+      cpi: priceCpi,
     });
     const ttmValue: Result<bigint> = ttm.status === "ok" ? ok(ttm.value.value) : ttm;
     const source =
@@ -709,7 +738,7 @@ export function computeReportMetrics(report: ReportCells, context: MetricContext
       "TRY",
       ttm.status === "ok" && ttm.value.from_full_year_report
         ? "ebitda_a (the report covers a full year)"
-        : `ebitda_a + ebitda_a:prior_full_year × CPI(period end) / CPI(previous year end) - ebitda_a:prior_year_to_date (${source})`,
+        : `ebitda_a + ebitda_a:prior_full_year${adjustment} - ebitda_a:prior_year_to_date (${source})`,
       [
         derived("ebitda_a", ebitdaAValue, "TRY"),
         derived("ebitda_a:prior_full_year", priorFull, "TRY"),

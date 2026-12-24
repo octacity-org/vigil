@@ -96,7 +96,7 @@ function q2(
 }
 
 /** TSTMT 2025/4, the year end: EBITDA A for 2025 is 500 − 90 − 50 − 30 + 70 = 400 thousand (`gross` changes it). */
-function fy2025(disclosureId = 9_100_001, gross = 500_000): FixtureFiling {
+function fy2025(disclosureId = 9_100_001, gross = 500_000, cash = 72_727): FixtureFiling {
   return {
     ticker: "TSTMT",
     disclosureId,
@@ -111,7 +111,8 @@ function fy2025(disclosureId = 9_100_001, gross = 500_000): FixtureFiling {
       {
         role: "210015",
         headers: ["Cari Dönem <br>31.12.2025", "Önceki Dönem <br>31.12.2024"],
-        rows: [{ row: 4, label: "Nakit ve Nakit Benzerleri", values: { 4: 80_000, 5: 70_000 } }],
+        // 72,727 × 1.1 = 80,000 in the 2026/2 report: the company restates for inflation (#514).
+        rows: [{ row: 4, label: "Nakit ve Nakit Benzerleri", values: { 4: cash, 5: 70_000 } }],
       },
       {
         role: "310003",
@@ -740,4 +741,13 @@ describe("gross_margin_change basis points rounding (#473)", () => {
       expect(stored?.value).toMatch(/^-?\d+$/);
     }
   });
+});
+
+test("a company that does not restate for inflation gets its last twelve months as filed (#514)", async () => {
+  // Cash at 31.12.2025 is 80,000 in both reports. EBITDA A: 240,000 + 400,000 − 160,000; with the CPI it is 520,000.
+  await load(fy2025(9_100_001, 500_000, 80_000), q2());
+  await refreshMetrics(db, 9_100_002, { cpi: CPI });
+  const m = await metric(9_100_002, "ebitda_a_ttm", "ttm");
+  expect(m?.value).toBe("480000");
+  expect(m?.formula).not.toContain("CPI");
 });
