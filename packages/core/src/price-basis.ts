@@ -9,8 +9,10 @@
  * and unchanged for 37. For 36 of the 37 the quarters could be checked: 6M − Q2 was the 1st quarter report's value in
  * all 36, against 1 in 485 of the companies that restate.
  */
+import type { Fraction } from "./cpi.ts";
 import type { ParsedFiling } from "./parser.ts";
 import { canonicalFact, defaultRowMaps, resolveRows } from "./row-map.ts";
+import { applyFactor } from "./ttm.ts";
 
 /** A balance at a date, in whole TL, with the unit its report rounds to. */
 export interface BalanceAt {
@@ -37,6 +39,29 @@ export function restatesForInflation(later: readonly BalanceAt[], earlier: reado
       return Number(abs(l.value - e.value)) <= 2 * Number(unit) + 0.0001 * Number(abs(e.value));
     }),
   );
+}
+
+/**
+ * Whether two reports present the previous year end the same way: total assets at a common date are the earlier amount
+ * times `factor` (null: as filed), within rounding. When they are not, the company restated that year between the two
+ * reports, and figures of the year from one report cannot be subtracted from the other's (#507). True when the reports
+ * have no such amount in common, as nothing then speaks against it.
+ */
+export function samePresentation(
+  later: readonly BalanceAt[],
+  earlier: readonly BalanceAt[],
+  factor: Fraction | null,
+): boolean {
+  for (const l of later) {
+    if (l.item !== "total_assets" || l.date === null) continue;
+    const e = earlier.find((x) => x.item === l.item && x.date === l.date);
+    if (e === undefined) continue;
+    const expected = factor === null ? e.value : applyFactor(e.value, factor);
+    const unit = l.unit > e.unit ? l.unit : e.unit;
+    const gap = Math.abs(Number(l.value - expected));
+    return gap <= 2 * Number(unit) + 0.0001 * Math.abs(Number(expected));
+  }
+  return true;
 }
 
 /** The balances of a filing that `restatesForInflation` compares, at every date the filing shows. */

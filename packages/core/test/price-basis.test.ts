@@ -115,7 +115,7 @@ function netas(earlier: bigint): { filing: ParsedFiling; context: FindingContext
 describe("S2 and S3", () => {
   test("NETAS: S2's twelve months are the filed amounts", () => {
     const { filing, context } = netas(9_367_848_157n);
-    expect(cpiBetween(filing, context)).toBeNull();
+    expect(cpiBetween(filing, context.priorYearEnd, context.cpi)).toBeNull();
     const r = ttmAccrualRatio(filing, context);
     if (r.status !== "ok") throw new Error("expected a ratio");
     expect(r.value.netProfit.ttm).toEqual({ status: "ok", value: -123_574_372n });
@@ -124,7 +124,7 @@ describe("S2 and S3", () => {
 
   test("the same cells of a company that restates get the CPI", () => {
     const { filing, context } = netas(7_955_110_000n); // × 1.1776
-    expect(cpiBetween(filing, context)).toBe(TUIK);
+    expect(cpiBetween(filing, context.priorYearEnd, context.cpi)).toBe(TUIK);
     const r = ttmAccrualRatio(filing, context);
     expect(r.status === "ok" && r.value.netProfit.ttm).not.toEqual({ status: "ok", value: -123_574_372n });
   });

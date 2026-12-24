@@ -9,12 +9,13 @@ import { type CpiSeries, cpiFactor, monthEnding } from "./cpi.ts";
 import { previousDay } from "./dates.ts";
 import { accrualRatio } from "./metrics.ts";
 import type { ParsedFiling, ParsedFinancialFact } from "./parser.ts";
-import { balancesOf, restatesForInflation } from "./price-basis.ts";
+import { balancesOf, restatesForInflation, samePresentation } from "./price-basis.ts";
 import { type Calculation, readValue } from "./provenance.ts";
 import { restatedLines, restatementCpi } from "./restatement.ts";
 import { collect, notComputable, notReported, ok, type Result } from "./result.ts";
-import { canonicalFact, defaultRowMaps, resolveRows } from "./row-map.ts";
+import { canonicalFact, defaultRowMaps, type RowResolution, resolveRows } from "./row-map.ts";
 import { pyRound } from "./text.ts";
+import { monthEndBefore } from "./three-month.ts";
 import { applyFactor, isFullYear, ttmFlow } from "./ttm.ts";
 
 /**
@@ -75,8 +76,9 @@ export interface SignalObject {
 /**
  * Raise it when a change to the rules' code can change a finding while the configuration stays the same. The server
  * then computes the stored findings again at its next start (#403). 2: no CPI for companies that do not restate (#514).
+ * 3: S1 for year-end reports (#507).
  */
-export const FINDING_RULES_VERSION = 2;
+export const FINDING_RULES_VERSION = 3;
 
 /** A rule's definition: its methodology page and the configuration version it ran under (#69). */
 function definition(id: string, config: VigilConfig): Calculation["definition"] {
@@ -144,17 +146,151 @@ function evidence(metric: string, f: ParsedFinancialFact): EvidenceItem {
   };
 }
 
+/** S1's amounts for the quarter and the same quarter a year earlier, whole TL, and where they come from. */
+interface QuarterPair {
+  revenue: [now: bigint, prior: bigint];
+  cost: [now: bigint, prior: bigint];
+  grossProfit: [now: bigint, prior: bigint];
+  /** The steps that give `gross_profit_q`, `revenue_q`, `gross_profit_q_prior` and `revenue_q_prior`. */
+  steps: Calculation["steps"];
+  evidence: EvidenceItem[];
+  formula: string;
+}
+
+const MARGIN_ITEMS = ["gross_profit_commercial", "revenue", "cost_of_sales"] as const;
+
+/** The report's own 3-month columns: this quarter, and the same quarter a year earlier as restated. */
+function reportedQuarters(filing: ParsedFiling, rows: RowResolution, role: string): QuarterPair | null {
+  const cells = MARGIN_ITEMS.map((item) => [
+    canonicalFact(filing, rows, item, OPENING, [role]),
+    canonicalFact(filing, rows, item, "col-order-class-7", [role]),
+  ]);
+  const [gp, rev, cost] = cells as [ParsedFinancialFact, ParsedFinancialFact][];
+  if (cells.flat().some((c) => c === undefined) || !gp || !rev || !cost) return null;
+  const pair = ([a, b]: [ParsedFinancialFact, ParsedFinancialFact]): [bigint, bigint] => [
+    a.normalized_value_tl,
+    b.normalized_value_tl,
+  ];
+  const { year } = filing;
+  const value = (id: string, label: string, f: ParsedFinancialFact) => ({ id, label, value: readValue(filing, f) });
+  return {
+    revenue: pair(rev),
+    cost: pair(cost),
+    grossProfit: pair(gp),
+    steps: [
+      value("gross_profit_q", `Brüt kâr, 3 aylık, ${year}`, gp[0]),
+      value("revenue_q", `Hasılat, 3 aylık, ${year}`, rev[0]),
+      value("gross_profit_q_prior", `Brüt kâr, 3 aylık, ${year - 1} (yeniden düzenlenmiş)`, gp[1]),
+      value("revenue_q_prior", `Hasılat, 3 aylık, ${year - 1} (yeniden düzenlenmiş)`, rev[1]),
+    ],
+    evidence: [
+      evidence("commercial_gross_profit_current_q", gp[0]),
+      evidence("revenue_current_q", rev[0]),
+      evidence("commercial_gross_profit_prior_year_q_restated", gp[1]),
+      evidence("revenue_prior_year_q_restated", rev[1]),
+    ],
+    formula: "commercial_gross_profit (row-5) / revenue (row-3) [col-6 vs col-7]",
+  };
+}
+
+/**
+ * The fourth quarter of a year-end report, which has no 3-month columns (#507): 12 months − 9 months × CPI (decision
+ * 0014), from this report and the year's nine-month report. The same quarter a year earlier comes from the comparative
+ * columns of the same two reports, so both years are presented the same way: a company that reclassified last year's
+ * figures is not compared with its old presentation. Null when a cell, the nine-month report or a CPI month is missing,
+ * or when last year was restated between the two reports, so their comparative columns do not belong together (BIOEN
+ * 2025/4: 9 months' gross profit of 129.7 mn TL against −24.5 mn for the whole year).
+ */
+function derivedQuarters(
+  filing: ParsedFiling,
+  rows: RowResolution,
+  role: string,
+  context: FindingContext | undefined,
+): QuarterPair | null {
+  const nine = context?.nineMonths;
+  if (!context || !nine) return null;
+  const [end, nineEnd] = [filing.period_end, nine.period_end];
+  if (end === null || nineEnd === null || nineEnd !== monthEndBefore(end, 3)) return null;
+  // The comparative columns are in the prices of their own report, so one factor serves both years.
+  const cpi = cpiBetween(filing, nine, context.cpi);
+  const f = cpi === null ? null : cpiFactor(cpi, end, nineEnd);
+  if (f !== null && f.status !== "ok") return null;
+  if (!samePresentation(balancesOf(filing), balancesOf(nine), f === null ? null : f.factor)) return null;
+  const index = (at: string) => cpi?.values.get(monthEnding(at) ?? "")?.index;
+  const factor = f === null ? null : `${index(end)} / ${index(nineEnd)}`;
+
+  const nineRows = resolveRows(nine, defaultRowMaps());
+  const text = { gross_profit_commercial: "Brüt kâr", revenue: "Hasılat", cost_of_sales: "Satışların maliyeti" };
+  const steps: Calculation["steps"] = [];
+  const chain: EvidenceItem[] = [];
+  const amounts = new Map<string, [bigint, bigint]>();
+  if (factor !== null) {
+    steps.push({
+      id: "cpi_factor",
+      label: `TÜFE katsayısı (TÜİK), ${end.slice(0, 7)} / ${nineEnd.slice(0, 7)}`,
+      formula: factor,
+      result: (Number(index(end)) / Number(index(nineEnd))).toFixed(6),
+    });
+  }
+  for (const item of MARGIN_ITEMS) {
+    const id = item === "gross_profit_commercial" ? "gross_profit" : item;
+    const both: bigint[] = [];
+    for (const [column, suffix, year] of [
+      [CURRENT, "", filing.year],
+      [COMPARATIVE, "_prior", filing.year - 1],
+    ] as const) {
+      const full = canonicalFact(filing, rows, item, column, [role]);
+      const nineMonths = canonicalFact(nine, nineRows, item, column, INCOME_ROLES);
+      if (!full?.period_start || !full.period_end || !nineMonths?.period_end) return null;
+      if (!isFullYear(full.period_start, full.period_end) || nineMonths.period_start !== full.period_start) return null;
+      if (nineMonths.period_end !== monthEndBefore(full.period_end, 3)) return null;
+      const earlier =
+        f === null ? nineMonths.normalized_value_tl : applyFactor(nineMonths.normalized_value_tl, f.factor);
+      const quarter = full.normalized_value_tl - earlier;
+      both.push(quarter);
+      if (item === "cost_of_sales") continue; // only checked, as in the other quarters
+      const note = suffix === "" ? "" : " (yeniden düzenlenmiş)";
+      steps.push(
+        { id: `${id}_12m${suffix}`, label: `${text[item]}, 12 aylık, ${year}${note}`, value: readValue(filing, full) },
+        {
+          id: `${id}_9m${suffix}`,
+          label: `${text[item]}, 9 aylık, ${year}${note}`,
+          value: readValue(nine, nineMonths),
+        },
+        {
+          id: `${id}_q${suffix}`,
+          label: `${text[item]}, 4. çeyrek, ${year}${note}`,
+          formula: `${id}_12m${suffix} - ${id}_9m${suffix}${factor === null ? "" : ` * ${factor}`}`,
+          result: quarter.toString(),
+        },
+      );
+      chain.push(evidence(`${item}_12m${suffix}`, full), evidence(`${item}_9m${suffix}`, nineMonths));
+    }
+    amounts.set(item, both as [bigint, bigint]);
+  }
+  return {
+    revenue: amounts.get("revenue") as [bigint, bigint],
+    cost: amounts.get("cost_of_sales") as [bigint, bigint],
+    grossProfit: amounts.get("gross_profit_commercial") as [bigint, bigint],
+    steps,
+    evidence: chain,
+    formula: "commercial_gross_profit / revenue, 12 months - 9 months x CPI [col-4 vs col-5 of both reports]",
+  };
+}
+
 /**
  * S1: 3-month commercial gross margin (gross_profit_commercial / revenue; rows 5 and 3 in 2026/2) against the same
- * quarter of the prior year, restated (col-order-class-6 vs col-order-class-7). Two conditions, both needed (decision
- * 0015): the margin moved by at least X basis points, and the move times this quarter's revenue is at least Z of total
- * assets at the period end. X, Z, the denominator and the revenue floor come from the configuration (#69). The rank
- * score only orders findings; it never adds or drops one.
+ * quarter of the prior year, restated: the report's own 3-month columns, or for a year-end report the derived fourth
+ * quarter (`derivedQuarters`, which needs `context`). Two conditions, both needed (decision 0015): the margin moved by
+ * at least X basis points, and the move times this quarter's revenue is at least Z of total assets at the period end.
+ * X, Z, the denominator and the revenue floor come from the configuration (#69). The rank score only orders findings;
+ * it never adds or drops one.
  */
 export function detectGrossMarginDeviation(
   filing: ParsedFiling,
   config: VigilConfig,
   company: CompanyClassification,
+  context?: FindingContext,
 ): SignalObject | null {
   if (!isRealSectorFiling(filing, config, company)[0]) return null;
   const {
@@ -165,28 +301,22 @@ export function detectGrossMarginDeviation(
   } = config.s1_gross_margin;
   // Rows by canonical item, not by number (#408): numbers shift between periods and variants.
   const rows = resolveRows(filing, defaultRowMaps());
-  const assets = canonicalFact(filing, rows, denominator, "col-order-class-4");
+  const assets = canonicalFact(filing, rows, denominator, CURRENT);
   if (!assets || assets.normalized_value_tl <= 0n) return null; // no denominator: the second condition is unknown
   for (const role of INCOME_ROLES) {
-    const get = (item: string, col: string) => canonicalFact(filing, rows, item, col, [role]);
-    const revC = get("revenue", "col-order-class-6");
-    const revP = get("revenue", "col-order-class-7");
-    const cogsC = get("cost_of_sales", "col-order-class-6");
-    const cogsP = get("cost_of_sales", "col-order-class-7");
-    const gpC = get("gross_profit_commercial", "col-order-class-6");
-    const gpP = get("gross_profit_commercial", "col-order-class-7");
-    if (!(revC && revP && cogsC && cogsP && gpC && gpP)) continue;
-    if (cogsC.normalized_value_tl === 0n || cogsP.normalized_value_tl === 0n) continue;
-    if (revC.normalized_value_tl < minRevenueTl || revP.normalized_value_tl < minRevenueTl) continue;
+    const quarters = reportedQuarters(filing, rows, role) ?? derivedQuarters(filing, rows, role, context);
+    if (quarters === null || quarters.cost.includes(0n)) continue;
+    const { revenue, grossProfit } = quarters;
+    if (revenue.some((v) => v < minRevenueTl)) continue;
 
-    const marginC = Number(gpC.normalized_value_tl) / Number(revC.normalized_value_tl);
-    const marginP = Number(gpP.normalized_value_tl) / Number(revP.normalized_value_tl);
+    const marginC = Number(grossProfit[0]) / Number(revenue[0]);
+    const marginP = Number(grossProfit[1]) / Number(revenue[1]);
     if (!(marginC >= -1 && marginC <= 1 && marginP >= -1 && marginP <= 1)) continue;
 
     const deltaBps = pyRound((marginC - marginP) * 10_000);
     if (Math.abs(deltaBps) < minAbsDeltaBps) return null;
     // Signed, like the change: what the margin change is worth on this quarter's revenue.
-    const effectTl = (marginC - marginP) * Number(revC.normalized_value_tl);
+    const effectTl = (marginC - marginP) * Number(revenue[0]);
     const effectShare = effectTl / Number(assets.normalized_value_tl);
     if (Math.abs(effectShare) < minEffectShare) return null;
 
@@ -203,36 +333,19 @@ export function detectGrossMarginDeviation(
         current_q_standalone_margin: pyRound(marginC, 6),
         prior_year_q_standalone_restated_margin: pyRound(marginP, 6),
         delta_bps: deltaBps,
-        current_q_revenue_tl: revC.normalized_value_tl,
-        prior_year_q_revenue_restated_tl: revP.normalized_value_tl,
+        current_q_revenue_tl: revenue[0],
+        prior_year_q_revenue_restated_tl: revenue[1],
         margin_effect_tl: BigInt(pyRound(effectTl)),
         total_assets_tl: assets.normalized_value_tl,
         effect_share_of_total_assets: pyRound(effectShare, 6),
       },
-      evidence_chain: [
-        evidence("commercial_gross_profit_current_q", gpC),
-        evidence("revenue_current_q", revC),
-        evidence("commercial_gross_profit_prior_year_q_restated", gpP),
-        evidence("revenue_prior_year_q_restated", revP),
-        evidence("total_assets", assets),
-      ],
-      formula: "commercial_gross_profit (row-5) / revenue (row-3) [col-6 vs col-7]",
+      evidence_chain: [...quarters.evidence, evidence("total_assets", assets)],
+      formula: quarters.formula,
       calculation: {
         formula: "(gross_profit_q / revenue_q - gross_profit_q_prior / revenue_q_prior) * 10000",
         definition: definition("gross_margin_change", config),
         steps: [
-          { id: "gross_profit_q", label: `Brüt kâr, 3 aylık, ${filing.year}`, value: readValue(filing, gpC) },
-          { id: "revenue_q", label: `Hasılat, 3 aylık, ${filing.year}`, value: readValue(filing, revC) },
-          {
-            id: "gross_profit_q_prior",
-            label: `Brüt kâr, 3 aylık, ${filing.year - 1} (yeniden düzenlenmiş)`,
-            value: readValue(filing, gpP),
-          },
-          {
-            id: "revenue_q_prior",
-            label: `Hasılat, 3 aylık, ${filing.year - 1} (yeniden düzenlenmiş)`,
-            value: readValue(filing, revP),
-          },
+          ...quarters.steps,
           {
             id: "margin_q",
             label: `Brüt marj, ${filing.year} Ç${filing.quarter}`,
@@ -275,21 +388,25 @@ export function detectGrossMarginDeviation(
 }
 
 /**
- * The CPI series for bringing amounts of the previous year-end report to this report's prices; null when the company
+ * The CPI series for bringing amounts of an earlier report to this report's prices; null when the company
  * does not restate for inflation, so its amounts are used as filed (#514).
  */
-export function cpiBetween(filing: ParsedFiling, context: FindingContext): CpiSeries | null {
-  const prior = context.priorYearEnd;
-  return prior === null || restatesForInflation(balancesOf(filing), balancesOf(prior)) ? context.cpi : null;
+export function cpiBetween(filing: ParsedFiling, earlier: ParsedFiling | null, cpi: CpiSeries): CpiSeries | null {
+  return earlier === null || restatesForInflation(balancesOf(filing), balancesOf(earlier)) ? cpi : null;
 }
 
-/** What S2 and S3 need from outside the report itself. */
+/** What the rules need from outside the report itself. */
 export interface FindingContext {
   /**
    * The previous year-end report of the same company and consolidation, or null when it is not available. S2 does not
    * use it for a report that covers a full year.
    */
   priorYearEnd: ParsedFiling | null;
+  /**
+   * For a year-end report, the nine-month report of the same year (same company and consolidation): S1 derives the
+   * fourth quarter from the two (#507). Not used for other reports.
+   */
+  nineMonths?: ParsedFiling | null;
   cpi: CpiSeries;
 }
 
@@ -365,7 +482,7 @@ export function ttmAccrualRatio(filing: ParsedFiling, context: FindingContext): 
     ]);
   }
   const period = { start, end };
-  const cpi = cpiBetween(filing, context);
+  const cpi = cpiBetween(filing, context.priorYearEnd, context.cpi);
   const netProfit = ttmLine("net_profit", profit, period, cpi);
   const operatingCashFlow = ttmLine("operating_cash_flow", flow("operating_cash_flow", CASH_FLOW_ROLES), period, cpi);
   const totalAssets = canonicalFact(filing, rows, "total_assets", CURRENT);
@@ -573,7 +690,7 @@ export function detectCashProfitQualityDivergence(
   const period = { start: profitCell.period_start as string, end: profitCell.period_end as string };
   const fullYear = isFullYear(period.start, period.end);
 
-  const out = new TtmSteps(filing, context, fullYear, period, cpiBetween(filing, context));
+  const out = new TtmSteps(filing, context, fullYear, period, cpiBetween(filing, context.priorYearEnd, context.cpi));
   const profitTtm = out.line("net_profit", "Dönem kârı (zararı)", netProfit);
   const cashTtm = out.line("operating_cash_flow", "İşletme faaliyetlerinden nakit akışı", operatingCashFlow);
   out.computed(
@@ -683,7 +800,9 @@ export function detectRestatementTripwire(
   const steps: Calculation["steps"] = [];
   const prior = context.priorYearEnd;
   const cpi =
-    compared.status === "ok" && prior !== null ? restatementCpi(filing, prior, cpiBetween(filing, context)) : null;
+    compared.status === "ok" && prior !== null
+      ? restatementCpi(filing, prior, cpiBetween(filing, context.priorYearEnd, context.cpi))
+      : null;
   if (cpi !== null && cpi.step !== null) steps.push(cpi.step);
   for (const l of lines) {
     const f = (l.restated ?? l.previous) as ParsedFinancialFact;

@@ -23,7 +23,8 @@
  * **The previous year end (decision 0018).** S2 covers the last twelve months, so it also reads the company's previous
  * year-end report (same consolidation, latest version) and the CPI. S3 compares the opening balance with that report
  * (#68). Without it, or when it fails a blocking check, S2 is not computable and there is no finding, and S3 lists the
- * lines without the size of their change; the processor computes the findings of the later reports again
+ * lines without the size of their change. S1 of a year-end report likewise needs the year's nine-month report (#507).
+ * The processor computes the findings of the later reports again
  * once a year-end report is loaded, corrected or removed.
  */
 import {
@@ -175,15 +176,25 @@ export async function readLoadedFiling(
   };
 }
 
-/** What S2 and S3 need besides the report: the company's previous year-end report, unless it is blocked, and the CPI. */
+/**
+ * What the rules need besides the report: the company's previous year-end report, for a year-end report also its
+ * nine-month report (S1's fourth quarter, #507), and the CPI. A report that fails a blocking check is not used.
+ */
 export async function findingContext(
   db: Database,
-  report: Pick<ParsedFiling, "company_code" | "consolidation_type" | "year">,
+  report: Pick<ParsedFiling, "company_code" | "consolidation_type" | "year" | "quarter">,
   cpi: CpiSeries = shippedCpiSeries(),
 ): Promise<FindingContext> {
-  const id = await latestReportId(db, report, report.year - 1, 4);
-  const prior = id === null ? null : await readLoadedFiling(db, id);
-  return { priorYearEnd: prior === null || prior.blocked ? null : prior.filing, cpi };
+  const read = async (year: number, quarter: number): Promise<ParsedFiling | null> => {
+    const id = await latestReportId(db, report, year, quarter);
+    const loaded = id === null ? null : await readLoadedFiling(db, id);
+    return loaded === null || loaded.blocked ? null : loaded.filing;
+  };
+  return {
+    priorYearEnd: await read(report.year - 1, 4),
+    nineMonths: report.quarter === 4 ? await read(report.year, 3) : null,
+    cpi,
+  };
 }
 
 /** Run S1–S3 on one filing; returns the findings in rule order (S1, S2, S3). Empty when `blocked` is true. */
@@ -194,7 +205,7 @@ export function computeReportFindings(
 ): SignalObject[] {
   if (options.blocked) return [];
   return [
-    detectGrossMarginDeviation(filing, config, options.company),
+    detectGrossMarginDeviation(filing, config, options.company, options.context),
     detectCashProfitQualityDivergence(filing, config, options.company, options.context),
     detectRestatementTripwire(filing, config, options.context),
   ].filter((s): s is SignalObject => s !== null);
