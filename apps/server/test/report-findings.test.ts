@@ -2,7 +2,7 @@
  * Computing a report's findings after loading it (#210, processor #166).
  *
  * Expected values come from `tests/golden/2026_2/KATMR_1651411.csv` and the worked example in `docs/API.md`
- * ("Example: KATMR 2026/2, gross margin change (S1)", -2596 bps, 7 steps, 4 inputs), plus synthetic filings for S2,
+ * ("Example: KATMR 2026/2, gross margin change (S1)", -2596 bps, 10 steps, 5 inputs), plus synthetic filings for S2,
  * S3, blocking check failures (decisions 0003, 0006), corrected reports and database rebuilds (#162).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -327,7 +327,7 @@ function putHtml(name: string, html: string, downloadedAt = new Date("2026-10-20
 }
 
 describe("done when: the KATMR S1 finding appears after processing 2026/2", () => {
-  test("processing KATMR 2026/2 stores its S1 finding (-2596 bps) with all 7 steps and 4 inputs from docs/API.md", async () => {
+  test("processing KATMR 2026/2 stores its S1 finding (-2596 bps) with all 10 steps and 5 inputs from docs/API.md", async () => {
     const katmr = katmrCompleteFiling();
     putHtml("KATMR_1651411_2026_2.xls", parsedToKapHtml(katmr));
 
@@ -362,7 +362,7 @@ describe("done when: the KATMR S1 finding appears after processing 2026/2", () =
     expect(calc).toEqual(expectedSig.calculation);
     expect(calc?.formula).toBe(example.calculation.formula);
     expect(calc?.definition).toEqual(example.calculation.definition);
-    expect(calc?.steps).toHaveLength(7);
+    expect(calc?.steps).toHaveLength(10);
     expect(calc?.steps[0]).toEqual(example.calculation.steps[0]);
 
     // The active configuration version was also recorded in config_versions (#187).

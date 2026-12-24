@@ -124,6 +124,9 @@ describe("KATMR 2026/2 S1 (done when)", () => {
       ["margin_q", null, null, null],
       ["margin_q_prior", null, null, null],
       ["change_bps", null, null, null],
+      ["margin_effect", null, null, null],
+      ["total_assets", "general_role_210015-row-129", "col-order-class-4", "14795418421"],
+      ["effect_share", null, null, null],
     ]);
     expect(steps.slice(0, 4).every((s) => s.document_id === String(KATMR) && s.period_label !== "")).toBe(true);
 
@@ -141,6 +144,7 @@ describe("KATMR 2026/2 S1 (done when)", () => {
       values[s.step_id as string] = Number(s.result);
     }
     expect(values.change_bps).toBe(-2596);
+    expect([values.margin_effect, values.effect_share]).toEqual([-228_348_769, -0.015434]);
     const [f] = await rows(db, "SELECT size_value, calculation_formula FROM findings");
     expect(f?.size_value).toBe("-2596");
   });
@@ -160,7 +164,7 @@ describe("KATMR 2026/2 S1 (done when)", () => {
        FROM finding_inputs i JOIN facts f
          ON f.disclosure_id = CAST(i.document_id AS BIGINT) AND f.row_id = i.row_id AND f.column_class = i.column_class`,
     );
-    expect(joined).toHaveLength(4);
+    expect(joined).toHaveLength(5);
     for (const j of joined) {
       expect(String(j.normalized_value_tl)).toBe(j.value as string);
       expect(j.same_label).toBe(true);
@@ -200,7 +204,7 @@ describe("kept with the finding", () => {
   test("a rerun replaces the steps, never adds", async () => {
     await write([KATMR], [s1()]);
     await write([KATMR], [s1()]);
-    expect([await count("finding_steps"), await count("finding_inputs")]).toEqual([7, 4]);
+    expect([await count("finding_steps"), await count("finding_inputs")]).toEqual([10, 5]);
   });
 
   test("a finding no longer found loses its steps; other reports keep theirs", async () => {
@@ -221,7 +225,7 @@ describe("kept with the finding", () => {
     await writeFindings(db, [KATMR], [other], { configVersion: "2027-01-01" });
     await writeFindings(db, [KATMR], [], { configVersion: "2027-01-01" });
     expect(await readCalculation(db, S1_KEY)).toEqual(s1().calculation);
-    expect(await count("finding_steps")).toBe(7);
+    expect(await count("finding_steps")).toBe(10);
   });
 
   test("loading the report again, or removing it, removes the steps", async () => {
