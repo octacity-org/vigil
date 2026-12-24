@@ -71,9 +71,9 @@ for (const path of files) {
   const [ok, reason] = isRealSectorFiling(pf, config, company);
   if (ok) realSector += 1;
   else excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
-  const a = detectGrossMarginDeviation(pf, config, company);
-  if (a) s1.push(a);
   const context = db === null ? { priorYearEnd: null, cpi: shippedCpiSeries() } : await findingContext(db, pf);
+  const a = detectGrossMarginDeviation(pf, config, company, context);
+  if (a) s1.push(a);
   const b = detectCashProfitQualityDivergence(pf, config, company, context);
   if (b) s2.push(b);
   const c = detectRestatementTripwire(pf, config, context);

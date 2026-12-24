@@ -41,3 +41,4 @@ Option 2. Flows are never multiplied.
 - Day counts and returns need the previous year-end report: the archive (#43) must include it, and the first-run download covers it.
 - The day counts in the KATMR worked example (`docs/VIGIL.md` §7) are recomputed with this method (#476): inventory days are 1,912 on TTM flows, against 1,577 with the 6-month flows × 2.
 - Three-month values derived from cumulative figures (#48) follow the same price rule: values from different reports are CPI-adjusted before subtraction.
+- S1 for a year-end report (#507) derives last year's fourth quarter from the comparative columns of the same two reports, not from last year's own reports. On 2025/4 the two agree to within 0.01 basis point for the median company, but companies that reclassified last year's figures (MRBAS, ALKIM) would otherwise be compared with their old presentation.

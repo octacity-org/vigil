@@ -745,3 +745,69 @@ describe("S2 follows the previous year-end report (decision 0018, #67)", () => {
     expect(await s2()).toEqual([]);
   });
 });
+
+describe("S1 of a year-end report follows its nine-month report (#507)", () => {
+  /** Total assets at 31.12.2024 are 500,000k in the nine-month report and × 110.386963 / 105.780006 in the year end. */
+  const report = (quarter: 3 | 4, disclosureId: number, o: { unbalanced?: boolean } = {}): FixtureFiling => {
+    const end = quarter === 3 ? "30.09" : "31.12";
+    const [assets, opening] = quarter === 3 ? [700_000, 500_000] : [800_000, 521_776];
+    const [rev, revPrior, gp, gpPrior] =
+      quarter === 3 ? [300_000, 280_000, 120_000, 112_000] : [500_000, 480_000, 135_000, 200_000];
+    return {
+      ticker: "TSTYE",
+      disclosureId,
+      year: 2025,
+      quarter,
+      family: "general",
+      unit: "1.000 TL",
+      multiplier: 1_000n,
+      consolidation: "Konsolide",
+      published: `10.0${quarter}.2026 18:00:00`,
+      tables: [
+        {
+          role: "210015",
+          headers: [`Cari Dönem <br>${end}.2025`, "Önceki Dönem <br>31.12.2024"],
+          rows: [
+            { row: 129, label: "TOPLAM VARLIKLAR", values: { 4: assets, 5: opening } },
+            ...(o.unbalanced ? [{ row: 297, label: "TOPLAM KAYNAKLAR", values: { 4: assets - 50_000 } }] : []),
+          ],
+        },
+        {
+          role: "310003",
+          headers: [`Cari Dönem <br>01.01.2025 - ${end}.2025`, `Önceki Dönem <br>01.01.2024 - ${end}.2024`],
+          rows: [
+            { row: 3, label: "Hasılat", values: { 4: rev, 5: revPrior } },
+            { row: 4, label: "Satışların Maliyeti", values: { 4: gp - rev, 5: gpPrior - revPrior } },
+            { row: 5, label: "TİCARİ FAALİYETLERDEN BRÜT KAR (ZARAR)", values: { 4: gp, 5: gpPrior } },
+          ],
+        },
+      ],
+    };
+  };
+  const process = async (f: FixtureFiling) => {
+    putHtml(fileName(f), kapHtml(f));
+    await processPending(store, queue, { handle: loadInto(db) });
+  };
+  const s1 = async () =>
+    (await rows(db, "SELECT id, size_value FROM findings WHERE rule = 'gross_margin_change'")).map((r) => [
+      r.id,
+      r.size_value,
+    ]);
+
+  test("loaded after the year end, it brings the finding", async () => {
+    await classify(db, ["TSTYE"]);
+    await process(report(4, 9_507_004));
+    expect(await s1()).toEqual([]);
+    await classify(db, ["TSTYE"]);
+    await process(report(3, 9_507_003));
+    // Q4: 9,773,730 / 186,934,326 = 5.23% against 83,122,148 / 187,805,371 = 44.26%.
+    expect(await s1()).toEqual([["2025-4-TSTYE-gross_margin_change", "-3903"]]);
+  });
+
+  test("one that fails a blocking check is not used", async () => {
+    await classify(db, ["TSTYE"]);
+    await process(report(3, 9_507_003, { unbalanced: true }));
+    await process(report(4, 9_507_004));
+    expect(await s1()).toEqual([]);
+  });
+});
