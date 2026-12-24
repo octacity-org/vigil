@@ -25,7 +25,7 @@ import {
 import { loadConfig, storeActiveConfig } from "../config.ts";
 import { close, connect, type Database, kapFiles } from "../db.ts";
 import { writeFindings } from "../findings-store.ts";
-import { companyClassification } from "../report-findings.ts";
+import { companyClassification, divergenceContext } from "../report-findings.ts";
 
 const argv = process.argv.slice(2);
 const dbAt = argv.indexOf("--db");
@@ -72,7 +72,8 @@ for (const path of files) {
   else excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
   const a = detectGrossMarginDeviation(pf, config, company);
   if (a) s1.push(a);
-  const b = detectCashProfitQualityDivergence(pf, config, company);
+  const b =
+    db === null ? null : detectCashProfitQualityDivergence(pf, config, company, await divergenceContext(db, pf));
   if (b) s2.push(b);
   const c = detectRestatementTripwire(pf, config);
   if (c) s3.push(c);
@@ -99,13 +100,14 @@ for (const item of s1.slice(0, 10)) {
   );
 }
 
-console.log(`\n=== S2: CASH / PROFIT QUALITY DIVERGENCE -> ${s2.length} companies ===`);
+console.log(
+  `\n=== S2: TTM ACCRUAL RATIO (>= ${pct(config.s2_profit_cash.min_accrual_ratio).trim()} of average total assets) -> ${s2.length} companies ===`,
+);
 for (const item of s2.slice(0, 10)) {
   const m = item.summary_metrics;
   console.log(
-    `  ${item.company_code.padEnd(6)} (#${item.disclosure_id}) | NetProfit: ${millions(m.net_profit_ytd_tl, 8)}M | ` +
-      `OpCF: ${millions(m.operating_cash_flow_ytd_tl, 9)}M | TMS29 MonPos: ${millions(m.tms29_net_monetary_position_ytd_tl, 8)}M | ` +
-      `ExMonProfit: ${millions(m.profit_excluding_monetary_gain_tl, 9)}M | MonDriven: ${m.profit_driven_by_non_cash_monetary_gain}`,
+    `  ${item.company_code.padEnd(6)} (#${item.disclosure_id}) | ratio: ${pct(m.accrual_ratio)} | TTM NetProfit: ${millions(m.net_profit_ttm_tl, 9)}M | ` +
+      `TTM OpCF: ${millions(m.operating_cash_flow_ttm_tl, 9)}M`,
   );
 }
 

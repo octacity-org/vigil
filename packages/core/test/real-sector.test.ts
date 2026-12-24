@@ -12,7 +12,7 @@ import {
   FINANCIAL_MAIN_SECTOR,
   isRealSectorFiling,
 } from "../src/index.ts";
-import { CONFIG, fact, filing, katmrFromGolden } from "./helpers.ts";
+import { accrualCase, CONFIG, fact, filing, katmrFromGolden } from "./helpers.ts";
 
 const MANUFACTURING: CompanyClassification = { source: "kap_sector", main_sector: "İMALAT" };
 const FINANCIAL: CompanyClassification = { source: "kap_sector", main_sector: "MALİ KURULUŞLAR" };
@@ -114,9 +114,16 @@ describe("S1 and S2 follow it", () => {
   test("KATMR's S1 only for a real-sector company", () => {
     const katmr = katmrFromGolden();
     expect(detectGrossMarginDeviation(katmr, CONFIG, MANUFACTURING)?.summary_metrics.delta_bps).toBe(-2596);
+    // Profit 750 mn TL above cash flow on 950 mn TL of assets: S2 for a real-sector company.
+    const s2 = accrualCase({
+      profit: [250_000_000n, 100_000_000n, 400_000_000n],
+      cash: [-150_000_000n, 50_000_000n, 80_000_000n],
+      assets: [1_000_000_000n, 900_000_000n],
+    });
+    expect(detectCashProfitQualityDivergence(s2.filing, CONFIG, MANUFACTURING, s2.context)).not.toBeNull();
     for (const company of [FINANCIAL, REVIEWED_FINANCIAL, null]) {
       expect(detectGrossMarginDeviation(katmr, CONFIG, company)).toBeNull();
-      expect(detectCashProfitQualityDivergence(katmr, CONFIG, company)).toBeNull();
+      expect(detectCashProfitQualityDivergence(s2.filing, CONFIG, company, s2.context)).toBeNull();
     }
   });
 });

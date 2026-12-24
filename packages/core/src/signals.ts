@@ -1,13 +1,19 @@
 /**
  * Rule-based findings (prototype, docs/VIGIL.md §9). Code names S1-S3; user-facing text calls them findings
- * ("bulgu"), never signals (docs/legal.md). Thresholds are prototype values pending the Phase 2 decisions.
+ * ("bulgu"), never signals (docs/legal.md). Thresholds come from the configuration (decisions 0015 and 0018).
  */
+import { CASH_FLOW_ROLE, OPERATING_PAYMENT_ROWS, WORKING_CAPITAL_COMPONENTS } from "./cashflow.ts";
 import type { CompanyType, CompanyTypeEntry } from "./company-types.ts";
 import type { VigilConfig } from "./config.ts";
+import { type CpiSeries, cpiFactor, monthEnding } from "./cpi.ts";
+import { previousDay } from "./dates.ts";
+import { accrualRatio } from "./metrics.ts";
 import type { ParsedFiling, ParsedFinancialFact } from "./parser.ts";
 import { type Calculation, readValue } from "./provenance.ts";
+import { collect, notComputable, notReported, ok, type Result } from "./result.ts";
 import { canonicalFact, defaultRowMaps, resolveRows } from "./row-map.ts";
 import { pyRound } from "./text.ts";
+import { applyFactor, isFullYear, ttmFlow } from "./ttm.ts";
 
 /**
  * KAP's main sector for banks, insurers, brokerages, investment trusts and every holding and investment company
@@ -260,67 +266,342 @@ export function detectGrossMarginDeviation(
   return null;
 }
 
+/** What S2 needs from outside the report itself. */
+export interface DivergenceContext {
+  /**
+   * The previous year-end report of the same company and consolidation, or null when it is not available. Not used for
+   * a report that covers a full year.
+   */
+  priorYearEnd: ParsedFiling | null;
+  cpi: CpiSeries;
+}
+
+const CURRENT = "col-order-class-4";
+const COMPARATIVE = "col-order-class-5";
+
+/** One flow over the last twelve months: its cells, and the total built from them (decision 0014). */
+interface TtmLine {
+  current: ParsedFinancialFact | undefined;
+  priorYtd: ParsedFinancialFact | undefined;
+  priorFullYear: ParsedFinancialFact | undefined;
+  ttm: Result<bigint>;
+}
+
+interface Accrual {
+  netProfit: TtmLine;
+  operatingCashFlow: TtmLine;
+  totalAssets: ParsedFinancialFact;
+  totalAssetsPriorYearEnd: ParsedFinancialFact;
+  /** TTM net profit − TTM operating cash flow. */
+  accruals: bigint;
+  ratio: number;
+}
+
+const amount = (f: ParsedFinancialFact | undefined): Result<bigint> => (f ? ok(f.normalized_value_tl) : notReported());
+
+/** The TTM of one line from its three cells. A year-end report's own value is the twelve months. */
+function ttmLine(
+  name: string,
+  cells: Omit<TtmLine, "ttm">,
+  period: { start: string; end: string },
+  cpi: CpiSeries,
+): TtmLine {
+  const ttm = ttmFlow({
+    name,
+    current: amount(cells.current),
+    period,
+    priorYearToDate: amount(cells.priorYtd),
+    priorFullYear: amount(cells.priorFullYear),
+    priorFullYearEnd: cells.priorFullYear?.period_end ?? null,
+    cpi,
+  });
+  return { ...cells, ttm: ttm.status === "ok" ? ok(ttm.value.value) : ttm };
+}
+
 /**
- * S2: year-to-date net profit (`net_profit`, row 59 in 2026/2) at least `min_net_profit_ytd_tl` while operating cash
- * flow (`operating_cash_flow`, row 2 in 2026/2) is at most `max_operating_cash_flow_ytd_tl` (the configuration, #69),
- * with the IAS 29 net monetary position (`net_monetary_position_gain`, row 52 in 2026/2) shown separately.
+ * The TTM accrual ratio of decision 0018: (TTM net profit − TTM operating cash flow) / average total assets, where the
+ * average is of the period end and the previous year end, both in this report. "Not computable", naming what is
+ * missing, without the previous year-end report, a CPI month or a cell; never from year-to-date values instead.
+ */
+export function ttmAccrualRatio(filing: ParsedFiling, context: DivergenceContext): Result<Accrual> {
+  const maps = defaultRowMaps();
+  const rows = resolveRows(filing, maps);
+  const prior = context.priorYearEnd;
+  const priorRows = prior === null ? null : resolveRows(prior, maps);
+  const flow = (item: string, roles: readonly string[]) => ({
+    current: canonicalFact(filing, rows, item, CURRENT, roles),
+    priorYtd: canonicalFact(filing, rows, item, COMPARATIVE, roles),
+    priorFullYear:
+      prior === null || priorRows === null ? undefined : canonicalFact(prior, priorRows, item, CURRENT, roles),
+  });
+  const profit = flow("net_profit", INCOME_ROLES);
+  const start = profit.current?.period_start;
+  const end = profit.current?.period_end;
+  if (!start || !end) {
+    return notComputable("missing_input", "Raporda dönem kârı veya dönemi yok.", ["net_profit"]);
+  }
+  const full = profit.priorFullYear;
+  if (!isFullYear(start, end) && full && !(full.period_start && isFullYear(full.period_start, full.period_end ?? ""))) {
+    return notComputable("period_mismatch", "Önceki yıl sonu raporu tam yılı kapsamıyor.", [
+      "net_profit:prior_full_year",
+    ]);
+  }
+  const period = { start, end };
+  const netProfit = ttmLine("net_profit", profit, period, context.cpi);
+  const operatingCashFlow = ttmLine(
+    "operating_cash_flow",
+    flow("operating_cash_flow", CASH_FLOW_ROLES),
+    period,
+    context.cpi,
+  );
+  const totalAssets = canonicalFact(filing, rows, "total_assets", CURRENT);
+  const totalAssetsPriorYearEnd = canonicalFact(filing, rows, "total_assets", COMPARATIVE);
+  const parts = collect({
+    net_profit_ttm: netProfit.ttm,
+    operating_cash_flow_ttm: operatingCashFlow.ttm,
+    total_assets: amount(totalAssets),
+    "total_assets:prior_year_end": amount(totalAssetsPriorYearEnd),
+  });
+  if (!("values" in parts)) {
+    // Say which report or month is missing, not only that a TTM value is.
+    const cause = [netProfit.ttm, operatingCashFlow.ttm].find((r) => r.status === "not_computable");
+    return cause?.status === "not_computable" ? cause : parts;
+  }
+  const accruals = parts.values.net_profit_ttm - parts.values.operating_cash_flow_ttm;
+  const ratio = accrualRatio(
+    parts.values.net_profit_ttm,
+    parts.values.operating_cash_flow_ttm,
+    parts.values.total_assets,
+    parts.values["total_assets:prior_year_end"],
+  );
+  if (ratio.status !== "ok") return ratio;
+  return ok({
+    netProfit,
+    operatingCashFlow,
+    totalAssets: totalAssets as ParsedFinancialFact,
+    totalAssetsPriorYearEnd: totalAssetsPriorYearEnd as ParsedFinancialFact,
+    accruals,
+    ratio: ratio.value,
+  });
+}
+
+/** Writes S2's steps: each cell as an input, then the twelve months as a formula over the cells that are there. */
+class TtmSteps {
+  readonly steps: Calculation["steps"] = [];
+  private readonly cpiFormula: string | null;
+
+  constructor(
+    private readonly filing: ParsedFiling,
+    private readonly context: DivergenceContext,
+    private readonly fullYear: boolean,
+    private readonly period: { start: string; end: string },
+  ) {
+    const prior = previousDay(period.start);
+    const index = (at: string) => context.cpi.values.get(monthEnding(at) ?? "")?.index;
+    this.cpiFormula = fullYear ? null : `${index(period.end)} / ${index(prior)}`;
+    if (!fullYear) {
+      this.steps.push({
+        id: "cpi_factor",
+        label: `TÜFE katsayısı (TÜİK), ${period.end.slice(0, 7)} / ${prior.slice(0, 7)}`,
+        formula: this.cpiFormula as string,
+        result: (Number(index(period.end)) / Number(index(prior))).toFixed(6),
+      });
+    }
+  }
+
+  value(id: string, label: string, filing: ParsedFiling, f: ParsedFinancialFact) {
+    this.steps.push({ id, label, value: readValue(filing, f) });
+  }
+
+  computed(id: string, label: string, formula: string, result: string) {
+    this.steps.push({ id, label, formula, result });
+  }
+
+  /**
+   * The cells of one line and its twelve months. A cell the company left empty gets no step and no term, so the
+   * formula shows exactly what was added. Returns the twelve months.
+   */
+  line(id: string, label: string, cells: Omit<TtmLine, "ttm">): bigint {
+    if (cells.current) this.value(id, `${label}, yılbaşından itibaren`, this.filing, cells.current);
+    if (this.fullYear) return cells.current?.normalized_value_tl ?? 0n;
+    if (cells.priorFullYear && this.context.priorYearEnd) {
+      this.value(`${id}_prior_year`, `${label}, önceki tam yıl`, this.context.priorYearEnd, cells.priorFullYear);
+    }
+    if (cells.priorYtd)
+      this.value(`${id}_prior_ytd`, `${label}, önceki yılın aynı dönemi`, this.filing, cells.priorYtd);
+    const terms = [
+      cells.current && id,
+      cells.priorFullYear && `${id}_prior_year * ${this.cpiFormula}`,
+      cells.priorYtd && `- ${id}_prior_ytd`,
+    ].filter((t): t is string => !!t);
+    const factor = cpiFactor(this.context.cpi, this.period.end, previousDay(this.period.start));
+    const adjusted =
+      cells.priorFullYear && factor.status === "ok"
+        ? applyFactor(cells.priorFullYear.normalized_value_tl, factor.factor)
+        : 0n;
+    const total = (cells.current?.normalized_value_tl ?? 0n) + adjusted - (cells.priorYtd?.normalized_value_tl ?? 0n);
+    this.computed(`${id}_ttm`, `${label}, son 12 ay`, terms.join(" + ").replaceAll("+ - ", "- "), total.toString());
+    return total;
+  }
+
+  /** The id of a line's twelve months: in a year-end report that is the reported value itself. */
+  ttm(id: string): string {
+    return this.fullYear ? id : `${id}_ttm`;
+  }
+}
+
+/** Shown inside a subtotal of the bridge, not added to it again: D&A (row 7) and decision 0013's components. */
+const BRIDGE_PARTS: Readonly<Record<number, readonly number[]>> = {
+  6: [7],
+  65: WORKING_CAPITAL_COMPONENTS.map((c) => c.row),
+};
+
+/**
+ * The bridge from profit to operating cash flow (decision 0018) as steps, year to date and twelve months side by side:
+ * profit in the cash flow statement and its difference from net profit, non-cash adjustments (D&A apart), working
+ * capital (by component), cash from operations, then every reported line down to operating cash flow. The last step is
+ * what the lines leave unexplained: 0 when the bridge closes, or a few TL over twelve months, where each line's prior year
+ * is rounded to whole TL after the CPI factor. Only the indirect method has these rows; their numbers
+ * and labels are the same in every filing of the archive.
+ */
+function bridgeSteps(out: TtmSteps, filing: ParsedFiling, context: DivergenceContext): void {
+  const cells = (f: ParsedFiling | null, column: string) =>
+    new Map(
+      (f?.facts ?? [])
+        .filter((x) => x.role_code === CASH_FLOW_ROLE && x.column_class === column)
+        .map((x) => [Number(x.row_id.split("-").pop()), x]),
+    );
+  const current = cells(filing, CURRENT);
+  const priorYtd = cells(filing, COMPARATIVE);
+  const priorFullYear = cells(context.priorYearEnd, CURRENT);
+  const at = (row: number) => ({
+    current: current.get(row),
+    priorYtd: priorYtd.get(row),
+    priorFullYear: priorFullYear.get(row),
+  });
+  const label = (row: number) => (current.get(row) ?? priorYtd.get(row) ?? priorFullYear.get(row))?.label_tr;
+  const add = (row: number): string | null => {
+    const text = label(row);
+    if (text === undefined) return null;
+    out.line(`cf_${row}`, text, at(row));
+    return `cf_${row}`;
+  };
+  const profit = add(3);
+  if (profit === null) return;
+  const addends = [profit];
+  for (const row of [6, 65]) {
+    const id = add(row);
+    if (id !== null) addends.push(id);
+    for (const part of BRIDGE_PARTS[row] ?? []) add(part);
+  }
+  add(102);
+  for (const row of [...OPERATING_PAYMENT_ROWS, 119]) {
+    const id = add(row);
+    if (id !== null) addends.push(id);
+  }
+  const values = new Map(out.steps.map((s) => [s.id, "value" in s ? BigInt(s.value.value) : null]));
+  for (const s of out.steps) if ("result" in s && /^-?\d+$/.test(s.result)) values.set(s.id, BigInt(s.result));
+  const difference = (id: string, text: string, total: string, ids: readonly string[]) => {
+    const present = ids.filter((i) => values.has(i));
+    const left = (values.get(total) ?? 0n) - present.reduce((t, i) => t + (values.get(i) ?? 0n), 0n);
+    const sum = present.length === 1 ? present[0] : `(${present.join(" + ")})`;
+    out.computed(id, text, `${total} - ${sum}`, left.toString());
+  };
+  const ytd = (id: string) => id;
+  for (const [suffix, name, text] of [
+    ["ytd", ytd, "yılbaşından itibaren"],
+    ["ttm", (id: string) => out.ttm(id), "son 12 ay (her satır tam TL'ye yuvarlanır)"],
+  ] as const) {
+    if (suffix === "ttm" && out.ttm("x") === "x") continue; // a year-end report: the same twelve months
+    if (!values.has(name(profit))) continue;
+    difference(
+      `profit_difference_${suffix}`,
+      `Nakit akış tablosundaki kâr ile dönem kârı farkı, ${text}`,
+      name(profit),
+      [name("net_profit")],
+    );
+    difference(
+      `bridge_unexplained_${suffix}`,
+      `Köprünün açıklamadığı tutar, ${text}`,
+      name("operating_cash_flow"),
+      addends.map(name),
+    );
+  }
+}
+
+/**
+ * S2, profit–cash divergence (decision 0018): the TTM accrual ratio is at least `min_accrual_ratio`, for a real-sector
+ * filing with year-to-date revenue of at least `min_revenue_ytd_tl`. Companies with a loss are included. The size is
+ * the TL amount by which the last twelve months' profit exceeds operating cash flow; the rank is the ratio, so a large
+ * company does not come first only for its size. The IAS 29 net monetary position is shown next to the profit: it is
+ * not cash. No finding when the ratio is not computable (`ttmAccrualRatio` says why).
  */
 export function detectCashProfitQualityDivergence(
   filing: ParsedFiling,
   config: VigilConfig,
   company: CompanyClassification,
+  context: DivergenceContext,
 ): SignalObject | null {
   if (!isRealSectorFiling(filing, config, company)[0]) return null;
-  const { min_net_profit_ytd_tl: minNetProfitTl, max_operating_cash_flow_ytd_tl: maxOperatingCfTl } =
-    config.s2_profit_cash;
+  const { min_accrual_ratio: minRatio, min_revenue_ytd_tl: minRevenueTl } = config.s2_profit_cash;
   // Rows by canonical item, not by number (#409): numbers shift between periods and variants.
   const rows = resolveRows(filing, defaultRowMaps());
-  const netProfit = canonicalFact(filing, rows, "net_profit", "col-order-class-4", INCOME_ROLES);
-  const opCf = canonicalFact(filing, rows, "operating_cash_flow", "col-order-class-4", CASH_FLOW_ROLES);
-  if (!netProfit || !opCf) return null;
-  const monetaryPos = canonicalFact(filing, rows, "net_monetary_position_gain", "col-order-class-4", [
-    netProfit.role_code,
-  ]);
+  const revenue = canonicalFact(filing, rows, "revenue", CURRENT, INCOME_ROLES);
+  if (!revenue || revenue.normalized_value_tl < minRevenueTl) return null;
+  const computed = ttmAccrualRatio(filing, context);
+  if (computed.status !== "ok" || computed.value.ratio < minRatio) return null;
 
-  const np = netProfit.normalized_value_tl;
-  const ocf = opCf.normalized_value_tl;
-  const mon = monetaryPos ? monetaryPos.normalized_value_tl : 0n;
-  if (np < minNetProfitTl || ocf > maxOperatingCfTl) return null;
+  const { netProfit, operatingCashFlow, totalAssets, totalAssetsPriorYearEnd, accruals, ratio } = computed.value;
+  const profitCell = netProfit.current as ParsedFinancialFact;
+  const cashCell = operatingCashFlow.current as ParsedFinancialFact;
+  const period = { start: profitCell.period_start as string, end: profitCell.period_end as string };
+  const fullYear = isFullYear(period.start, period.end);
 
-  const gap = np - ocf;
-  const preMonetary = np - mon;
-  const chain = [evidence("net_profit_ytd", netProfit), evidence("operating_cash_flow_ytd", opCf)];
-  if (monetaryPos) chain.push(evidence("tms29_net_monetary_position_ytd", monetaryPos));
-  const steps: Calculation["steps"] = [
-    { id: "net_profit_ytd", label: "Dönem kârı, yılbaşından itibaren", value: readValue(filing, netProfit) },
-    {
-      id: "operating_cash_flow_ytd",
-      label: "İşletme faaliyetlerinden nakit akışı, yılbaşından itibaren",
-      value: readValue(filing, opCf),
-    },
-    {
-      id: "profit_minus_ocf",
-      label: "Kâr ile işletme nakit akışı farkı",
-      formula: "net_profit_ytd - operating_cash_flow_ytd",
-      result: gap.toString(),
-    },
-  ];
+  const out = new TtmSteps(filing, context, fullYear, period);
+  const profitTtm = out.line("net_profit", "Dönem kârı (zararı)", netProfit);
+  const cashTtm = out.line("operating_cash_flow", "İşletme faaliyetlerinden nakit akışı", operatingCashFlow);
+  out.computed(
+    "accruals",
+    "Kâr ile işletme nakit akışı farkı, son 12 ay",
+    `${out.ttm("net_profit")} - ${out.ttm("operating_cash_flow")}`,
+    accruals.toString(),
+  );
+  out.value("total_assets", "Toplam varlıklar, dönem sonu", filing, totalAssets);
+  out.value("total_assets_prior_year_end", "Toplam varlıklar, önceki yıl sonu", filing, totalAssetsPriorYearEnd);
+  out.computed(
+    "accrual_ratio",
+    "Tahakkuk oranı (ortalama toplam varlıklara göre)",
+    "accruals / ((total_assets + total_assets_prior_year_end) / 2)",
+    ratio.toFixed(6),
+  );
+  out.value("revenue", "Hasılat, yılbaşından itibaren", filing, revenue);
+
   // The IAS 29 net monetary gain is not cash; a filing without the row shows no step for it.
-  if (monetaryPos) {
-    steps.push(
-      {
-        id: "net_monetary_position_ytd",
-        label: "Net parasal pozisyon kazancı (TMS 29), yılbaşından itibaren",
-        value: readValue(filing, monetaryPos),
-      },
-      {
-        id: "profit_excluding_monetary_gain",
-        label: "Parasal kazanç hariç dönem kârı",
-        formula: "net_profit_ytd - net_monetary_position_ytd",
-        result: preMonetary.toString(),
-      },
-    );
+  const monetary = { current: undefined, priorYtd: undefined, priorFullYear: undefined } as Omit<TtmLine, "ttm">;
+  monetary.current = canonicalFact(filing, rows, "net_monetary_position_gain", CURRENT, [profitCell.role_code]);
+  if (monetary.current) {
+    monetary.priorYtd = canonicalFact(filing, rows, "net_monetary_position_gain", COMPARATIVE, [profitCell.role_code]);
+    const prior = context.priorYearEnd;
+    if (!fullYear && prior !== null) {
+      const item = "net_monetary_position_gain";
+      monetary.priorFullYear = canonicalFact(prior, resolveRows(prior, defaultRowMaps()), item, CURRENT, INCOME_ROLES);
+    }
+    out.line("net_monetary_position", "Net parasal pozisyon kazancı (TMS 29)", monetary);
   }
+  // The bridge reads rows by number; in a statement numbered another way it would add the wrong lines.
+  if (cashCell.role_code === CASH_FLOW_ROLE && cashCell.row_id.endsWith("-row-2")) bridgeSteps(out, filing, context);
+
+  const chain = [
+    evidence("net_profit_ytd", profitCell),
+    evidence("operating_cash_flow_ytd", cashCell),
+    evidence("total_assets", totalAssets),
+    evidence("total_assets_prior_year_end", totalAssetsPriorYearEnd),
+  ];
+  if (netProfit.priorFullYear && !fullYear) chain.push(evidence("net_profit_prior_year", netProfit.priorFullYear));
+  if (operatingCashFlow.priorFullYear && !fullYear) {
+    chain.push(evidence("operating_cash_flow_prior_year", operatingCashFlow.priorFullYear));
+  }
+  if (monetary.current) chain.push(evidence("tms29_net_monetary_position_ytd", monetary.current));
 
   return {
     signal_id: `sig_${filing.year}_${filing.quarter}_${filing.company_code}_cash_profit_divergence`,
@@ -329,22 +610,22 @@ export function detectCashProfitQualityDivergence(
     period: `${filing.year}-Q${filing.quarter}`,
     disclosure_id: filing.disclosure_id,
     signal_type: "CASH_PROFIT_QUALITY_DIVERGENCE",
-    neutral_title: "Net Kâr ve İşletme Nakit Akışı Ayrışması (TMS 29 Parasal Pozisyon İzoleli)",
-    severity_rank_score: pyRound(Number(gap) / 1_000_000_000, 2),
+    neutral_title: "Son 12 Ayda Net Kâr ve İşletme Nakit Akışı Ayrışması",
+    severity_rank_score: pyRound(ratio * 100, 4),
     summary_metrics: {
-      net_profit_ytd_tl: np,
-      operating_cash_flow_ytd_tl: ocf,
-      profit_minus_ocf_gap_tl: gap,
-      tms29_net_monetary_position_ytd_tl: mon,
-      profit_excluding_monetary_gain_tl: preMonetary,
-      profit_driven_by_non_cash_monetary_gain: mon > 0n && preMonetary <= 0n,
+      net_profit_ttm_tl: profitTtm,
+      operating_cash_flow_ttm_tl: cashTtm,
+      profit_minus_ocf_ttm_tl: accruals,
+      accrual_ratio: pyRound(ratio, 6),
+      net_profit_ytd_tl: profitCell.normalized_value_tl,
+      operating_cash_flow_ytd_tl: cashCell.normalized_value_tl,
     },
     evidence_chain: chain,
-    formula: "net_profit_ytd (row-59) - operating_cash_flow_ytd (row-2); isolated tms29_monetary_gain (row-52)",
+    formula: "(TTM net_profit - TTM operating_cash_flow) / average total_assets [decision 0018]",
     calculation: {
-      formula: "net_profit_ytd - operating_cash_flow_ytd",
+      formula: "accruals / ((total_assets + total_assets_prior_year_end) / 2)",
       definition: definition("profit_cash_divergence", config),
-      steps,
+      steps: out.steps,
     },
     llm_constraints: { ...LLM_CONSTRAINTS },
   };

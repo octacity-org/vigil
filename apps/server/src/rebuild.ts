@@ -132,7 +132,7 @@ export async function rebuildDatabase(
     for (const r of await rows(db, "SELECT disclosure_id FROM reports ORDER BY disclosure_id")) {
       const disclosureId = Number(r.disclosure_id);
       if (await computeAndStore(db, disclosureId, { cpi })) out.metric_reports += 1;
-      const f = await computeAndStoreFindings(db, disclosureId, { config, storeConfig: false });
+      const f = await computeAndStoreFindings(db, disclosureId, { config, cpi, storeConfig: false });
       if (f !== null) out.findings += f.added + f.kept;
     }
     await db.con.run("CHECKPOINT");
@@ -260,7 +260,7 @@ export async function rebuildInPlace(
       for (const r of await rows(tmpDb, "SELECT disclosure_id FROM reports ORDER BY disclosure_id")) {
         const disclosureId = Number(r.disclosure_id);
         if (await computeAndStore(tmpDb, disclosureId, { cpi })) out.metric_reports += 1;
-        const f = await computeAndStoreFindings(tmpDb, disclosureId, { config, storeConfig: false });
+        const f = await computeAndStoreFindings(tmpDb, disclosureId, { config, cpi, storeConfig: false });
         if (f !== null) out.findings += f.added + f.kept;
       }
       await tmpDb.con.run("CHECKPOINT");

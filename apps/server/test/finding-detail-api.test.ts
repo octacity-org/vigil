@@ -52,7 +52,7 @@ async function call(path: string) {
 
 describe("KATMR 2026/2 S1, the docs/API.md example", () => {
   test("the config version is the example's", () => {
-    expect(CONFIG.version).toBe("2026-11-01");
+    expect(CONFIG.version).toBe("2026-12-25");
   });
 
   test("every field in the example but the title, with the same values", async () => {
@@ -88,7 +88,7 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
   });
 
   test("thresholds are those of the finding's config version, not the file on disk", async () => {
-    const changed = { ...CONFIG, version: "2026-12-01" } as typeof CONFIG;
+    const changed = { ...CONFIG, version: "2027-01-01" } as typeof CONFIG;
     changed.s1_gross_margin = {
       ...CONFIG.s1_gross_margin,
       x_min_abs_delta_bps: 1500,
@@ -99,7 +99,7 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
     await writeFindings(db, [1651411], [s1], { configVersion: changed.version, now: NOW });
     const later = createApp({ routes: [findingRoutes(db, { configVersion: changed.version })] });
     const body = (await (await later.request(`/v1/findings/${ID}`)).json()) as FindingDetail;
-    expect(body.config_version).toBe("2026-12-01");
+    expect(body.config_version).toBe("2027-01-01");
     expect(body.thresholds).toEqual({
       min_revenue_try: "100000000",
       min_abs_change_bps: 1500,
@@ -113,7 +113,7 @@ describe("KATMR 2026/2 S1, the docs/API.md example", () => {
       min_effect_share: 0.01,
       effect_denominator: "total_assets",
     });
-    await rows(db, "DELETE FROM findings WHERE config_version = '2026-12-01'");
+    await rows(db, "DELETE FROM findings WHERE config_version = '2027-01-01'");
   });
 });
 

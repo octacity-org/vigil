@@ -13,9 +13,9 @@ import {
   type SignalObject,
 } from "@vigil/core";
 import {
+  accrualCase,
   CONFIG,
   fact,
-  filing,
   katmrFromGolden,
   MANUFACTURING,
   periodFromLabel,
@@ -30,61 +30,28 @@ const V = CONFIG.version;
 const S1_KEY = { rule: "gross_margin_change", disclosure_id: KATMR, config_version: V } as const;
 const s1 = () => detectGrossMarginDeviation(katmrFromGolden(), CONFIG, MANUFACTURING) as SignalObject;
 
-/** A report with S2 (profit 250 mn, operating cash flow -150 mn, monetary gain 300 mn, in thousands) and S3. */
-function otherReport(): ParsedFiling {
-  const ytd = "Cari Dönem 01.01.2026 - 30.06.2026";
-  const opening = "Bir Önceki Dönem 01.01.2025";
-  const inc = "310003";
-  const cf = "520003";
-  const at = (label: string) => ({ period_label: label, ...periodFromLabel(label) });
-  const base = { disclosure_id: 9_000_001, company_code: "TSTGN", raw_ticker_group: "TSTGN", scale_unit: "BİN TL" };
-  return filing({
-    ...base,
-    role_codes: [inc, cf, "210015"],
-    published_at: "2026-08-10T18:30:00",
-    facts: [
-      fact({
-        ...base,
-        role_code: inc,
-        statement_type: "INCOME_STATEMENT",
-        row_id: `general_role_${inc}-row-59`,
-        label_tr: "DÖNEM KARI (ZARARI)",
-        raw_value: 250_000n,
-        normalized_value_tl: 250_000_000n,
-        ...at(ytd),
-      }),
-      fact({
-        ...base,
-        role_code: cf,
-        statement_type: "CASH_FLOW_INDIRECT",
-        row_id: `general_role_${cf}-row-2`,
-        label_tr: "İŞLETME FAALİYETLERİNDEN NAKİT AKIŞLARI",
-        raw_value: -150_000n,
-        normalized_value_tl: -150_000_000n,
-        ...at(ytd),
-      }),
-      fact({
-        ...base,
-        role_code: inc,
-        statement_type: "INCOME_STATEMENT",
-        row_id: `general_role_${inc}-row-52`,
-        label_tr: "Net Parasal Pozisyon Kazançları (Kayıpları)",
-        raw_value: 300_000n,
-        normalized_value_tl: 300_000_000n,
-        ...at(ytd),
-      }),
-      fact({
-        ...base,
-        statement_type: "BALANCE_SHEET",
-        row_id: "general_role_210015-row-129",
-        label_tr: "TOPLAM VARLIKLAR",
-        column_class: "col-order-class-6",
-        raw_value: 9_000n,
-        normalized_value_tl: 9_000_000n,
-        ...at(opening),
-      }),
-    ],
+/** A report with S2 and S3, in thousands: profit 750 mn TL above cash flow (CPI 1.25), one restated opening line. */
+function otherReport() {
+  const { filing: f, context } = accrualCase({
+    profit: [250_000_000n, 100_000_000n, 400_000_000n],
+    cash: [-150_000_000n, 50_000_000n, 80_000_000n],
+    assets: [1_000_000_000n, 900_000_000n],
+    monetary: [300_000_000n, null, null],
   });
+  const base = { disclosure_id: 9_000_001, company_code: "TSTGN", raw_ticker_group: "TSTGN" };
+  const opening = "Bir Önceki Dönem 01.01.2025";
+  const facts = [
+    ...f.facts,
+    fact({
+      row_id: "general_role_210015-row-129",
+      label_tr: "TOPLAM VARLIKLAR",
+      column_class: "col-order-class-6",
+      normalized_value_tl: 9_000_000n,
+      period_label: opening,
+      ...periodFromLabel(opening),
+    }),
+  ].map((x) => ({ ...x, ...base, scale_unit: "BİN TL", raw_value: x.normalized_value_tl / 1000n }));
+  return { filing: { ...f, ...base, facts } satisfies ParsedFiling, context };
 }
 
 let db: Database;
@@ -185,8 +152,8 @@ test("a bank's TP / YP column part is kept", async () => {
 describe("S2 and S3", () => {
   test("their calculations round-trip too, with scale, shown text and publication time", async () => {
     const r = otherReport();
-    const s2 = detectCashProfitQualityDivergence(r, CONFIG, MANUFACTURING) as SignalObject;
-    const s3 = detectRestatementTripwire(r, CONFIG) as SignalObject;
+    const s2 = detectCashProfitQualityDivergence(r.filing, CONFIG, MANUFACTURING, r.context) as SignalObject;
+    const s3 = detectRestatementTripwire(r.filing, CONFIG) as SignalObject;
     await write([9_000_001], [s2, s3]);
     const key = { disclosure_id: 9_000_001, config_version: V };
     expect(await readCalculation(db, { ...key, rule: "profit_cash_divergence" })).toEqual(s2.calculation);
@@ -195,7 +162,7 @@ describe("S2 and S3", () => {
     expect([i?.shown_value, i?.scale, i?.published_at]).toEqual([
       "250.000",
       "BİN TL",
-      new Date("2026-08-10T15:30:00Z"),
+      new Date("2026-08-17T16:05:18Z"),
     ]);
   });
 });
@@ -209,10 +176,10 @@ describe("kept with the finding", () => {
 
   test("a finding no longer found loses its steps; other reports keep theirs", async () => {
     const r = otherReport();
-    await write([KATMR, 9_000_001], [s1(), detectRestatementTripwire(r, CONFIG) as SignalObject]);
+    await write([KATMR, 9_000_001], [s1(), detectRestatementTripwire(r.filing, CONFIG) as SignalObject]);
     await write([KATMR], []);
     expect(await readCalculation(db, S1_KEY)).toBeNull();
-    expect(await count("finding_steps")).toBe(2); // S3: one restated line and the count
+    expect(await count("finding_steps")).toBe(3); // S3: one restated line, last year's total assets and the count
   });
 
   test("another config version keeps its own steps", async () => {

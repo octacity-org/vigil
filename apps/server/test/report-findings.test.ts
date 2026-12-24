@@ -43,6 +43,7 @@ import {
   readLoadedFiling,
   recomputeCompanyFindings,
 } from "../src/report-findings.ts";
+import { shippedCpiSeries } from "../src/report-metrics.ts";
 import { migrateStore } from "../src/store-schema.ts";
 import { memoryStore, type Store } from "../src/zova.ts";
 import { type FixtureFiling, fileName, kapHtml } from "./fixtures/index.ts";
@@ -207,7 +208,9 @@ const H1_HEADERS = [
  * A consistent real-sector 2026/2 report in 1,000 TL (thousands) that passes every blocking check and triggers all
  * three rules (S1, S2 and S3):
  * - S1: Q2 gross margin 20% (40,000 / 200,000) vs 40% prior year (60,000 / 150,000) -> -2000 bps;
- * - S2: YTD net profit 250,000k (250 mn TL), operating cash flow -150,000k (-150 mn TL), monetary gain 300,000k;
+ * - S2 (with `yearEndFiling`, decision 0018): profit 250,000k + 300,000k × 129.99 / 110.386963 − 200,000k = 403,275,414 TL;
+ *   cash flow −150,000k + 100,000k × 129.99 / 110.386963 − 50,000k = −82,241,529 TL; 485,516,943 TL is 51.1% of average
+ *   total assets of 950,000k;
  * - S3: third balance sheet column (col-6, restated opening 31.12.2024) has 2 populated rows (rows 4 and 129).
  */
 function allThreeRulesFiling(
@@ -283,6 +286,57 @@ function allThreeRulesFiling(
     ],
   };
 }
+
+/** The company's 2025/4 report, for S2: profit 300,000k and operating cash flow 100,000k for the year. */
+function yearEndFiling(
+  o: { disclosureId?: number; ticker?: string; assets?: number; profit?: number } = {},
+): FixtureFiling {
+  const profit = o.profit ?? 300_000;
+  const FY = ["Cari Dönem <br>01.01.2025 - 31.12.2025", "Önceki Dönem <br>01.01.2024 - 31.12.2024"];
+  return {
+    ticker: o.ticker ?? "TSTALL",
+    disclosureId: o.disclosureId ?? 9_100_001,
+    year: 2025,
+    quarter: 4,
+    family: "general",
+    unit: "1.000 TL",
+    multiplier: 1_000n,
+    consolidation: "Konsolide",
+    published: "10.03.2026 18:00:00",
+    tables: [
+      {
+        role: "210015",
+        headers: ["Cari Dönem <br>31.12.2025", "Önceki Dönem <br>31.12.2024"],
+        rows: [
+          { row: 129, label: "TOPLAM VARLIKLAR", values: { 4: o.assets ?? 900_000 } },
+          { row: 244, label: "Ana Ortaklığa Ait Özkaynaklar", values: { 4: 900_000 } },
+          { row: 245, label: "Ödenmiş Sermaye", values: { 4: 900_000 - profit } },
+          { row: 294, label: "Net Dönem Karı veya Zararı", values: { 4: profit } },
+          { row: 296, label: "TOPLAM ÖZKAYNAKLAR", values: { 4: 900_000 } },
+          { row: 297, label: "TOPLAM KAYNAKLAR", values: { 4: 900_000 } },
+        ],
+      },
+      {
+        role: "310003",
+        headers: FY,
+        rows: [
+          { row: 59, label: "DÖNEM KARI (ZARARI)", values: { 4: profit } },
+          { row: 62, label: "Ana Ortaklık Payları", values: { 4: profit } },
+        ],
+      },
+      {
+        role: "520003",
+        headers: FY,
+        rows: [{ row: 2, label: "İŞLETME FAALİYETLERİNDEN NAKİT AKIŞLARI", values: { 4: 100_000 } }],
+      },
+    ],
+  };
+}
+const parsedFixture = (f: FixtureFiling) => parseKapXls(kapHtml(f), fileName(f));
+const contextOf = (yearEnd: FixtureFiling | null) => ({
+  priorYearEnd: yearEnd === null ? null : parsedFixture(yearEnd),
+  cpi: shippedCpiSeries(),
+});
 
 let db: Database;
 let store: Store;
@@ -374,6 +428,7 @@ describe("done when: the KATMR S1 finding appears after processing 2026/2", () =
 describe("running S1–S3 and storing steps and inputs", () => {
   test("runs S1, S2 and S3 for a report and stores every finding with its steps and inputs", async () => {
     const f = allThreeRulesFiling();
+    putHtml(fileName(yearEndFiling()), kapHtml(yearEndFiling()));
     putHtml(fileName(f), kapHtml(f));
     await processPending(store, queue, { handle: loadInto(db) });
 
@@ -392,7 +447,7 @@ describe("running S1–S3 and storing steps and inputs", () => {
       {
         id: "2026-2-TSTALL-profit_cash_divergence",
         rule: "profit_cash_divergence",
-        size_value: "400000000",
+        size_value: "485516943",
         size_unit: "TRY",
       },
       {
@@ -406,7 +461,10 @@ describe("running S1–S3 and storing steps and inputs", () => {
     const parsed = parseKapXls(kapHtml(f), fileName(f));
     for (const [rule, detect] of [
       ["gross_margin_change", (p: typeof parsed) => detectGrossMarginDeviation(p, CONFIG, MANUFACTURING)],
-      ["profit_cash_divergence", (p: typeof parsed) => detectCashProfitQualityDivergence(p, CONFIG, MANUFACTURING)],
+      [
+        "profit_cash_divergence",
+        (p: typeof parsed) => detectCashProfitQualityDivergence(p, CONFIG, MANUFACTURING, contextOf(yearEndFiling())),
+      ],
       ["restated_comparatives", (p: typeof parsed) => detectRestatementTripwire(p, CONFIG)],
     ] as const) {
       const expected = detect(parsed) as SignalObject;
@@ -421,6 +479,7 @@ describe("running S1–S3 and storing steps and inputs", () => {
 
   test("updating a report replaces its findings: a finding no longer triggered is removed, a kept one keeps created_at", async () => {
     const f1 = allThreeRulesFiling();
+    await loadFiling(db, parsedFixture(yearEndFiling()));
     await loadFiling(db, parseKapXls(kapHtml(f1), fileName(f1)));
     const t1 = new Date("2026-11-16T08:00:00Z");
     const w1 = await computeAndStoreFindings(db, f1.disclosureId, { now: t1 });
@@ -461,10 +520,18 @@ describe("no findings for a report that fails a blocking check", () => {
     expect(loaded?.blocked).toBe(true);
     // Without the blocking check guard, the filing would produce 3 findings.
     expect(
-      computeReportFindings(loaded?.filing as ParsedFiling, CONFIG, { blocked: false, company: MANUFACTURING }),
+      computeReportFindings(loaded?.filing as ParsedFiling, CONFIG, {
+        blocked: false,
+        company: MANUFACTURING,
+        context: contextOf(yearEndFiling()),
+      }),
     ).toHaveLength(3);
     expect(
-      computeReportFindings(loaded?.filing as ParsedFiling, CONFIG, { blocked: true, company: MANUFACTURING }),
+      computeReportFindings(loaded?.filing as ParsedFiling, CONFIG, {
+        blocked: true,
+        company: MANUFACTURING,
+        context: contextOf(yearEndFiling()),
+      }),
     ).toEqual([]);
 
     const findings = await rows(db, "SELECT * FROM findings WHERE disclosure_id = $1", [
@@ -525,6 +592,7 @@ describe("no findings for a report that fails a blocking check", () => {
 
   test("when a broken newer version removes a report, its findings are removed too", async () => {
     const f = allThreeRulesFiling();
+    putHtml(fileName(yearEndFiling()), kapHtml(yearEndFiling()));
     putHtml(fileName(f), kapHtml(f), new Date("2026-10-20T08:00:00Z"));
     await processPending(store, queue, { handle: loadInto(db) });
     expect(await rows(db, "SELECT id FROM findings WHERE disclosure_id = $1", [BigInt(f.disclosureId)])).toHaveLength(
@@ -573,6 +641,7 @@ test("rebuildDatabase computes findings for every non-blocked report", async () 
     });
     putHtml(fileName(clean), kapHtml(clean));
     putHtml(fileName(blocked), kapHtml(blocked));
+    putHtml(fileName(yearEndFiling()), kapHtml(yearEndFiling()));
 
     const dbPath = join(dir, "vigil.duckdb");
     // The company metadata comes from the old database; the findings need its KAP sectors.
@@ -580,7 +649,7 @@ test("rebuildDatabase computes findings for every non-blocked report", async () 
     await classify(old, ["TSTALL", "TSTBLK"]);
     close(old);
     const summary = await rebuildDatabase(store, dbPath);
-    expect(summary.loaded).toBe(2);
+    expect(summary.loaded).toBe(3);
     expect(summary.blocked).toBe(1);
     expect(summary.findings).toBe(3);
 
@@ -609,12 +678,14 @@ describe("company type (decision 0017, #37)", () => {
   test("an unclassified company gets only S3; classified as manufacturing, its findings are computed again", async () => {
     const f = allThreeRulesFiling({ disclosureId: 9_300_001, ticker: "TSTOTH" });
     putHtml(fileName(f), kapHtml(f));
+    const yearEnd = yearEndFiling({ ticker: "TSTOTH" });
+    putHtml(fileName(yearEnd), kapHtml(yearEnd));
     await processPending(store, queue, { handle: loadInto(db) });
     expect(await companyClassification(db, "TSTOTH")).toBeNull();
     expect(await rulesOf()).toEqual(["restated_comparatives"]);
 
     await classify(db, ["TSTOTH"]);
-    expect(await recomputeCompanyFindings(db, ["TSTOTH"])).toBe(1);
+    expect(await recomputeCompanyFindings(db, ["TSTOTH"])).toBe(2); // the interim report and the year end
     expect(await rulesOf()).toEqual(["gross_margin_change", "profit_cash_divergence", "restated_comparatives"]);
 
     // Under MALİ KURULUŞLAR it loses S1 and S2 again.
@@ -626,11 +697,49 @@ describe("company type (decision 0017, #37)", () => {
   test("a company KAP does not classify takes its reviewed type, by member id", async () => {
     const f = allThreeRulesFiling({ disclosureId: 9_300_002, ticker: "TSTOTH" });
     putHtml(fileName(f), kapHtml(f));
+    const yearEnd = yearEndFiling({ ticker: "TSTOTH" });
+    putHtml(fileName(yearEnd), kapHtml(yearEnd));
     await processPending(store, queue, { handle: loadInto(db) });
     await rows(db, "UPDATE companies SET mkk_member_oid = $1 WHERE company_code = 'TSTOTH'", ["e".repeat(32)]);
     const types = new Map([["e".repeat(32), { type: "real_sector" as const }]]);
     expect(await companyClassification(db, "TSTOTH", types)).toEqual({ source: "company_types", type: "real_sector" });
     await recomputeCompanyFindings(db, ["TSTOTH"], { companyTypes: types });
     expect(await rulesOf()).toEqual(["gross_margin_change", "profit_cash_divergence", "restated_comparatives"]);
+  });
+});
+
+describe("S2 follows the previous year-end report (decision 0018, #67)", () => {
+  const s2 = async () =>
+    (
+      await rows(
+        db,
+        "SELECT disclosure_id::INTEGER AS id, size_value FROM findings WHERE rule = 'profit_cash_divergence' ORDER BY 1",
+      )
+    ).map((r) => [r.id, r.size_value]);
+  const process = async (f: FixtureFiling) => {
+    putHtml(fileName(f), kapHtml(f));
+    await processPending(store, queue, { handle: loadInto(db) });
+  };
+
+  test("a year end loaded after the interim report brings the finding; a correction changes it", async () => {
+    await process(allThreeRulesFiling());
+    expect(await s2()).toEqual([]);
+    await process(yearEndFiling());
+    expect(await s2()).toEqual([[9_200_001, "485516943"]]);
+    // Corrected profit 200,000k: 200,000,000 × 129.99 / 110.386963 = 235,516,942, so 367,758,471.
+    await process(yearEndFiling({ disclosureId: 9_100_002, profit: 200_000 }));
+    expect(await s2()).toEqual([[9_200_001, "367758471"]]);
+  });
+
+  test("a year end that fails a blocking check is not used", async () => {
+    await process(yearEndFiling({ assets: 800_000 })); // 800,000k assets against 900,000k liabilities and equity
+    await process(allThreeRulesFiling());
+    expect(await s2()).toEqual([]);
+  });
+
+  test("another company's year end is not used", async () => {
+    await process(yearEndFiling({ ticker: "TSTBLK" }));
+    await process(allThreeRulesFiling());
+    expect(await s2()).toEqual([]);
   });
 });

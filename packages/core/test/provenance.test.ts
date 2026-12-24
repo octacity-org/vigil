@@ -25,11 +25,13 @@ import {
   shownValue,
 } from "../src/index.ts";
 import {
+  accrualCase,
   CONFIG,
   fact,
   filing,
   katmrFromGolden,
   MANUFACTURING,
+  NO_YEAR_END,
   periodFromLabel,
   RAW_DIR,
   REPO,
@@ -123,85 +125,29 @@ describe("KATMR 2026/2 S1 (done when)", () => {
 });
 
 describe("S2 and S3 carry their inputs too", () => {
-  const YTD = "Cari Dönem 01.01.2026 - 30.06.2026";
-  const ytd = { period_label: YTD, ...periodFromLabel(YTD) };
-  const inc = "310003";
-  const cf = "520003";
-  const s2Filing = (monetary: boolean) =>
-    filing({
-      role_codes: [inc, cf],
-      published_at: "2026-08-17T19:05:18",
-      facts: [
-        fact({
-          role_code: inc,
-          row_id: `general_role_${inc}-row-59`,
-          label_tr: "DÖNEM KARI (ZARARI)",
-          raw_value: 250_000n,
-          scale_unit: "BİN TL",
-          normalized_value_tl: 250_000_000n,
-          ...ytd,
-        }),
-        fact({
-          role_code: cf,
-          row_id: `general_role_${cf}-row-2`,
-          label_tr: "İŞLETME FAALİYETLERİNDEN NAKİT AKIŞLARI",
-          raw_value: -150_000n,
-          scale_unit: "BİN TL",
-          normalized_value_tl: -150_000_000n,
-          ...ytd,
-        }),
-        ...(monetary
-          ? [
-              fact({
-                role_code: inc,
-                row_id: `general_role_${inc}-row-52`,
-                label_tr: "Net Parasal Pozisyon Kazançları (Kayıpları)",
-                raw_value: 300_000n,
-                scale_unit: "BİN TL",
-                normalized_value_tl: 300_000_000n,
-                ...ytd,
-              }),
-            ]
-          : []),
-      ],
+  test("S2: every cell of both reports with its source (the steps: s2-accrual.test.ts)", () => {
+    const { filing: f, context } = accrualCase({
+      profit: [250_000_000n, 100_000_000n, 400_000_000n],
+      cash: [-150_000_000n, 50_000_000n, 80_000_000n],
+      assets: [1_000_000_000n, 900_000_000n],
+      monetary: [300_000_000n, null, null],
     });
-
-  test("S2: profit, cash flow and the net monetary gain with their sources; the bridge redone", () => {
-    const sig = detectCashProfitQualityDivergence(s2Filing(true), CONFIG, MANUFACTURING) as SignalObject;
+    const sig = detectCashProfitQualityDivergence(f, CONFIG, MANUFACTURING, context) as SignalObject;
     expect(sig.calculation.definition).toEqual({
       id: "profit_cash_divergence",
       version: CONFIG.version,
       url: "/methodology/profit_cash_divergence",
     });
-    const steps = sig.calculation.steps;
-    expect(steps.map((s) => s.id)).toEqual([
-      "net_profit_ytd",
-      "operating_cash_flow_ytd",
-      "profit_minus_ocf",
-      "net_monetary_position_ytd",
-      "profit_excluding_monetary_gain",
-    ]);
-    expect(
-      read(steps).map((s) => [s.value.value, s.value.source.shown_value, s.value.source.scale, s.value.period.type]),
-    ).toEqual([
-      ["250000000", "250.000", "BİN TL", "cumulative"],
-      ["-150000000", "-150.000", "BİN TL", "cumulative"],
-      ["300000000", "300.000", "BİN TL", "cumulative"],
-    ]);
-    expect(steps.filter((s) => "result" in s).map((s) => [s.id, "result" in s && s.result])).toEqual([
-      ["profit_minus_ocf", "400000000"],
-      ["profit_excluding_monetary_gain", "-50000000"],
-    ]);
-    for (const s of read(steps)) expectComplete(s.value.source);
-  });
-
-  test("S2 without the monetary row has no step for it", () => {
-    const sig = detectCashProfitQualityDivergence(s2Filing(false), CONFIG, MANUFACTURING) as SignalObject;
-    expect(sig.calculation.steps.map((s) => s.id)).toEqual([
-      "net_profit_ytd",
-      "operating_cash_flow_ytd",
-      "profit_minus_ocf",
-    ]);
+    const inputs = read(sig.calculation.steps);
+    expect(inputs).toHaveLength(10);
+    for (const s of inputs) expectComplete(s.value.source);
+    const yearEnd = inputs.find((s) => s.id === "net_profit_prior_year");
+    expect(yearEnd?.value.period).toMatchObject({ start: "2025-01-01", end: "2025-12-31", type: "cumulative" });
+    expect(yearEnd?.value.source).toMatchObject({
+      report: { year: 2025, quarter: 4 },
+      shown_value: "400.000.000",
+      published_at: "2026-03-10T15:00:00Z",
+    });
   });
 
   test("S3: every restated line is an input; the count is redone from them", () => {
@@ -299,7 +245,7 @@ test.skipIf(!have)("on the 2026/2 files present, every input of every finding ha
     const pf: ParsedFiling = parseKapXls(readFileSync(join(dir, name)), name);
     for (const sig of [
       detectGrossMarginDeviation(pf, CONFIG, MANUFACTURING),
-      detectCashProfitQualityDivergence(pf, CONFIG, MANUFACTURING),
+      detectCashProfitQualityDivergence(pf, CONFIG, MANUFACTURING, NO_YEAR_END),
       detectRestatementTripwire(pf, CONFIG),
     ]) {
       for (const s of read(sig?.calculation.steps ?? [])) {

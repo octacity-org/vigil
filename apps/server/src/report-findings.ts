@@ -17,15 +17,23 @@
  * (#399 keeps it current), or else its reviewed entry in `data/company-types.json` (#296). A company with neither gets
  * no S1 or S2 ("company type not classified"). When a classification changes, the company's findings are computed
  * again (`recomputeCompanyFindings`).
+ *
+ * **The previous year end (decision 0018).** S2 covers the last twelve months, so it also reads the company's previous
+ * year-end report (same consolidation, latest version) and the CPI. Without that report, or when it fails a blocking
+ * check, S2 is not computable and there is no finding; the processor computes the findings of the later reports again
+ * once a year-end report is loaded, corrected or removed.
  */
 import {
   type CompanyClassification,
   type CompanyTypeEntry,
+  type CpiSeries,
   classifyCompany,
+  type DivergenceContext,
   detectCashProfitQualityDivergence,
   detectGrossMarginDeviation,
   detectRestatementTripwire,
   type IsoDate,
+  isRealSectorFiling,
   loadCompanyTypes,
   type ParsedFiling,
   type ParsedFinancialFact,
@@ -37,6 +45,7 @@ import {
 import { loadConfig, storeActiveConfig, storeConfigVersion } from "./config.ts";
 import { type Database, rows } from "./db.ts";
 import { type FindingsWrite, writeFindings } from "./findings-store.ts";
+import { latestReportId, shippedCpiSeries } from "./report-metrics.ts";
 
 /** A loaded report and its check status, rebuilt from `reports`, `facts` and `check_results`. */
 export interface LoadedReport {
@@ -162,16 +171,28 @@ export async function readLoadedFiling(
   };
 }
 
+/** What S2 needs besides the report: the company's previous year-end report, unless it is blocked, and the CPI. */
+export async function divergenceContext(
+  db: Database,
+  report: Pick<ParsedFiling, "company_code" | "consolidation_type" | "year" | "quarter">,
+  cpi: CpiSeries = shippedCpiSeries(),
+): Promise<DivergenceContext> {
+  // A year-end report covers the twelve months itself.
+  const id = report.quarter === 4 ? null : await latestReportId(db, report, report.year - 1, 4);
+  const prior = id === null ? null : await readLoadedFiling(db, id);
+  return { priorYearEnd: prior === null || prior.blocked ? null : prior.filing, cpi };
+}
+
 /** Run S1–S3 on one filing; returns the findings in rule order (S1, S2, S3). Empty when `blocked` is true. */
 export function computeReportFindings(
   filing: ParsedFiling,
   config: VigilConfig,
-  options: { blocked?: boolean; company: CompanyClassification },
+  options: { blocked?: boolean; company: CompanyClassification; context: DivergenceContext },
 ): SignalObject[] {
   if (options.blocked) return [];
   return [
     detectGrossMarginDeviation(filing, config, options.company),
-    detectCashProfitQualityDivergence(filing, config, options.company),
+    detectCashProfitQualityDivergence(filing, config, options.company, options.context),
     detectRestatementTripwire(filing, config),
   ].filter((s): s is SignalObject => s !== null);
 }
@@ -204,6 +225,8 @@ export interface FindingsRefreshOptions {
   /** Thresholds to run the rules with; defaults to the active configuration file (`config/vigil.json`, #69). */
   config?: VigilConfig;
   now?: Date;
+  /** The CPI series; defaults to the one that ships with Vigil. */
+  cpi?: CpiSeries;
   /** The reviewed company types; `data/company-types.json` by default (tests replace it). */
   companyTypes?: ReadonlyMap<string, Pick<CompanyTypeEntry, "type">>;
 }
@@ -239,7 +262,13 @@ export async function computeAndStoreFindings(
       : await prepareFindingsConfig(db, options);
   const loaded = await readLoadedFiling(db, disclosureId, options.companyTypes);
   if (loaded === null) return null;
-  const signals = computeReportFindings(loaded.filing, config, { blocked: loaded.blocked, company: loaded.company });
+  const { filing, blocked, company } = loaded;
+  // The previous year end is only read for a report that can have an S2 finding.
+  const context =
+    !blocked && isRealSectorFiling(filing, config, company)[0]
+      ? await divergenceContext(db, filing, options.cpi)
+      : { priorYearEnd: null, cpi: options.cpi ?? shippedCpiSeries() };
+  const signals = computeReportFindings(filing, config, { blocked, company, context });
   return writeFindings(db, [disclosureId], signals, { configVersion: config.version, now: options.now });
 }
 

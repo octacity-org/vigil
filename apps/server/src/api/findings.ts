@@ -71,8 +71,10 @@ export function headline(rule: RuleId, summary: Record<string, unknown>): string
       return `3 aylık brüt marj bir yıl önceki ${percent(before)} seviyesinden ${percent(now)} seviyesine ${verb}.`;
     }
     case "profit_cash_divergence": {
-      const gap = BigInt(String(summary.profit_minus_ocf_gap_tl));
-      return `Dönem net kârı, işletme faaliyetlerinden elde edilen nakit akışının ${trNumber(gap)} TL üzerinde.`;
+      const profit = BigInt(String(summary.net_profit_ttm_tl));
+      const cash = BigInt(String(summary.operating_cash_flow_ttm_tl));
+      const result = profit < 0n ? `zarar ${trNumber(-profit)} TL` : `kâr ${trNumber(profit)} TL`;
+      return `Son 12 ayda net ${result}, işletme faaliyetlerinden nakit akışı ${trNumber(cash)} TL; fark, ortalama toplam varlıkların ${percent(Number(summary.accrual_ratio))} kadarı.`;
     }
     case "restated_comparatives":
       return `Bilançonun ${trNumber(Number(summary.restated_balance_sheet_line_count))} kaleminde geçmiş dönem değerleri yeniden düzenlenmiş.`;
@@ -134,8 +136,8 @@ function thresholdsForRule(rule: RuleId, config: VigilConfig | null): Record<str
       };
     case "profit_cash_divergence":
       return {
-        min_net_profit_ytd_try: config.s2_profit_cash.min_net_profit_ytd_tl.toString(),
-        max_operating_cash_flow_ytd_try: config.s2_profit_cash.max_operating_cash_flow_ytd_tl.toString(),
+        min_accrual_ratio: config.s2_profit_cash.min_accrual_ratio,
+        min_revenue_ytd_try: config.s2_profit_cash.min_revenue_ytd_tl.toString(),
       };
     case "restated_comparatives":
       return {

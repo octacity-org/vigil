@@ -65,10 +65,10 @@
   <rect x="48" y="358" width="32" height="20" rx="4" fill="#fef3c7"/>
   <text x="56" y="372" font-size="11" font-weight="700" fill="#92400e">S2</text>
   <text x="90" y="372" font-size="13" font-weight="600" fill="#1d4ed8">Dönem kârı ve işletme nakit akışı ayrışması</text>
-  <text x="90" y="390" font-size="12" fill="#475569">Kümülatif net kâr pozitif iken işletme nakit akışı negatif.</text>
-  <text x="650" y="376" font-size="13" font-weight="600" fill="#1d4ed8">AKENR</text>
+  <text x="90" y="390" font-size="12" fill="#475569">Son 12 ayda net zarar 655,2 mn TL, işletme nakit akışı −2.848,3 mn TL; fark varlıkların %20,90'ı.</text>
+  <text x="650" y="376" font-size="13" font-weight="600" fill="#1d4ed8">PATEK</text>
   <text x="770" y="376" font-size="12" fill="#334155">2026 · 2. çeyrek</text>
-  <text x="940" y="376" font-size="13" font-weight="600" fill="#0f172a">1.399,3 mn TL</text>
+  <text x="940" y="376" font-size="13" font-weight="600" fill="#0f172a">2.193,0 mn TL</text>
   <line x1="32" y1="406" x2="1088" y2="406" stroke="#e2e8f0"/>
 
   <!-- Row 3 -->

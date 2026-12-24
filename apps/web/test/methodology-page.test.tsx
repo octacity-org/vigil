@@ -87,10 +87,10 @@ describe("the facts match their sources", () => {
     const s2 = config.s2_profit_cash;
     const card = FINDING_DEFINITIONS.find((f) => f.id === "profit_cash_divergence");
     const shown = `${card?.formula} ${card?.thresholds}`;
-    expect(shown).toContain(trMillions(s2.min_net_profit_ytd_tl));
-    expect(shown).toContain(`−${trMillions(-s2.max_operating_cash_flow_ytd_tl)}`);
-    // Decision 0018's trigger is not running yet (#67): it may be named, but only as not active.
-    expect(shown).toMatch(/0018.*(henüz devrede değil|devrede değildir)/s);
+    expect(shown).toContain(`≥ %${(s2.min_accrual_ratio * 100).toLocaleString("tr-TR")}`);
+    expect(shown).toContain(trMillions(s2.min_revenue_ytd_tl));
+    expect(shown).toContain("ortalama toplam varlık");
+    expect(shown).not.toMatch(/henüz devrede değil|devrede değildir/);
   });
 
   test("only the checks decision 0003 makes blocking are blocking", () => {

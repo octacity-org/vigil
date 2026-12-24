@@ -29,3 +29,7 @@
 
 # packages/core/test/trmen-known-error.test.ts (#370)
 2026_3/TRMEN-TVM_1695410_2026_3.xls
+
+# packages/core/test/s2-accrual.test.ts (#67)
+2026_2/PATEK_1652784_2026_2.xls
+2025_4/PATEK_1562239_2025_4.xls

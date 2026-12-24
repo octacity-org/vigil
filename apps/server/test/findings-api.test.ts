@@ -72,7 +72,12 @@ const ROWS: Row[] = [
     size: "1234567890",
     unit: "TRY",
     rank: 1.23,
-    summary: { profit_minus_ocf_gap_tl: "1234567890" },
+    summary: {
+      net_profit_ttm_tl: "-1000000",
+      operating_cash_flow_ttm_tl: "-1235567890",
+      profit_minus_ocf_ttm_tl: "1234567890",
+      accrual_ratio: 0.1234,
+    },
   },
   {
     rule: "restated_comparatives",
@@ -308,8 +313,10 @@ describe("headline", () => {
     expect(h).toContain("yükseldi");
   });
 
-  test("S2 gives the gap in TL with Turkish digit grouping", async () => {
-    expect(await headlineOf(BN)).toContain("1.234.567.890 TL");
+  test("S2 says a loss is a loss, and gives both amounts and the ratio", async () => {
+    expect(await headlineOf(BN)).toBe(
+      "Son 12 ayda net zarar 1.000.000 TL, işletme faaliyetlerinden nakit akışı -1.235.567.890 TL; fark, ortalama toplam varlıkların %12,34 kadarı.",
+    );
   });
 
   test("S3 gives the number of restated lines", async () => {
