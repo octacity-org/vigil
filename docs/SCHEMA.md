@@ -113,7 +113,7 @@ A metric is a value or the reason it cannot be computed (#65), so the UI can sho
 | `unit` | VARCHAR | `TRY`, `ratio`, `bps`, `days`, `count` |
 | `reason_code`, `reason_message`, `needs` | VARCHAR, VARCHAR, VARCHAR[] | Only when `not_computable`: the code (`missing_input`, `zero_denominator`, …), the Turkish message and the inputs that would make it computable (glossary codes) |
 | `formula` | VARCHAR | e.g. `gross_profit / revenue` |
-| `definition_version` | VARCHAR | Version of the metric definitions it was computed under (`2026-12-25` in this release) |
+| `definition_version` | VARCHAR | Version of the metric definitions it was computed under (`2026-12-25` in this release). Raised with every change to what a metric computes; the server computes values stored under another version again after its next start, in the background (#518) |
 | `computed_at` | TIMESTAMP | UTC |
 | `derived` | BOOLEAN NOT NULL DEFAULT FALSE | True when a three-month metric uses at least one flow derived from cumulative figures (#357) |
 
