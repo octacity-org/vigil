@@ -44,6 +44,8 @@ const katmr = {
 };
 const config = loadConfig();
 
+// The writes below use the server's own connection, which runs one query at a time (#483).
+await server.processed();
 await loadFiling(server.db, katmr);
 await rows(
   server.db,

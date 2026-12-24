@@ -11,7 +11,7 @@
  */
 import { classifyCompany } from "@vigil/core";
 import { type CompanyUpdate, latestReports, publicationRange, updateCompanies } from "./companies.ts";
-import { type Database, rows } from "./db.ts";
+import { type Database, readerOf, rows } from "./db.ts";
 import { type Disclosure, type DisclosureQuery, type ListOptions, listDisclosures } from "./disclosures.ts";
 import type { KapClient } from "./kap.ts";
 import { companyTypes, type FindingsRefreshOptions, recomputeCompanyFindings } from "./report-findings.ts";
@@ -67,7 +67,8 @@ export async function refreshCompanyMetadata(
 ): Promise<CompanyRefresh> {
   const list = options.listDisclosures ?? listDisclosures;
   const sectors = options.refreshSectors ?? refreshSectors;
-  const range = publicationRange(await latestReports(db));
+  // Outside the write queue, so on connections of its own (#483).
+  const range = publicationRange(await latestReports(readerOf(db)));
   // Both reads come first: a KAP error leaves the database as it was.
   const disclosures =
     range === null ? [] : await list({ ...range, classes: ["FR"] }, { kap: options.kap, now: options.now });

@@ -102,7 +102,7 @@ export interface VigilServer {
   store: Store;
   db: Database;
   queue: WriteQueue;
-  /** Resolves when the processor has nothing left to do (tests). */
+  /** Resolves when the processor has nothing left to do and the start's findings are computed again (tests). */
   processed(): Promise<void>;
   /** Resolves when no company metadata refresh is running (tests). */
   companiesRefreshed(): Promise<void>;
@@ -392,7 +392,10 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     store,
     db,
     queue,
-    processed: () => (processing === null && !again ? Promise.resolve() : new Promise<void>((r) => idle.push(r))),
+    processed: async () => {
+      await findingsRun;
+      if (processing !== null || again) await new Promise<void>((r) => idle.push(r));
+    },
     companiesRefreshed: () => companiesRun ?? Promise.resolve(),
     process: runProcessor,
     stop,

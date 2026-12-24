@@ -5,7 +5,7 @@
  * - `POST /v1/rebuild`: rebuild derived DuckDB tables from the Zova archive without restarting the server.
  */
 import type { RebuildResult } from "@vigil/api-types";
-import type { Database } from "../db.ts";
+import { type Database, readerOf } from "../db.ts";
 import { isQuarterDownloadActive, quarterDiskUsage, removeQuarter } from "../quarter-storage.ts";
 import { rebuildInPlace } from "../rebuild.ts";
 import type { Store } from "../zova.ts";
@@ -33,7 +33,8 @@ export function storageRoutes(options: StorageRoutesOptions): Routes {
 
   return (v1) => {
     v1.get("/storage", async (c) => {
-      const summary = await quarterDiskUsage(options.store, options.db, {
+      // A read outside the queue: on its own connections, as a write job may be running (#483).
+      const summary = await quarterDiskUsage(options.store, readerOf(options.db), {
         rawDir: options.rawDir,
         freeBytes: options.freeBytes,
       });
