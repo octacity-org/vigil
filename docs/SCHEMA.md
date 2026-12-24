@@ -159,6 +159,7 @@ Primary key: `(rule, disclosure_id, config_version)`.
 - Loading a report again, or removing it, removes its findings and their steps.
 - **Computing (#210).** The processor computes a report's findings right after loading it and computing its metrics ([`report-findings.ts`](../apps/server/src/report-findings.ts)), from its own rows in DuckDB (`reports`, `facts`, `check_results`), and records the active configuration in `config_versions` (#187). A report that fails a blocking check (`severity = 'blocking' AND status = 'fail'`, known filing errors included) or has values without any check rows produces no findings.
 - S2 covers the last twelve months (decision 0018), so it also reads the company's previous year-end report. When a year-end report is loaded, corrected or removed, the findings of the reports that use it are computed again. A year-end report that fails a blocking check is not used.
+- S3 compares a restated opening balance with the same date in the previous year-end report (#68). `changed_balance_sheet_line_count` in `summary` counts the lines that changed beyond inflation and rounding; it is absent when that report is not available.
 - S2's `rank_score` is the accrual ratio in percent, not its TL size, so a large company does not come first only for its size.
 
 ### `finding_steps` and `finding_inputs` — the calculation of each finding (#186)

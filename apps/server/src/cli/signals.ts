@@ -25,7 +25,8 @@ import {
 import { loadConfig, storeActiveConfig } from "../config.ts";
 import { close, connect, type Database, kapFiles } from "../db.ts";
 import { writeFindings } from "../findings-store.ts";
-import { companyClassification, divergenceContext } from "../report-findings.ts";
+import { companyClassification, findingContext } from "../report-findings.ts";
+import { shippedCpiSeries } from "../report-metrics.ts";
 
 const argv = process.argv.slice(2);
 const dbAt = argv.indexOf("--db");
@@ -72,10 +73,10 @@ for (const path of files) {
   else excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
   const a = detectGrossMarginDeviation(pf, config, company);
   if (a) s1.push(a);
-  const b =
-    db === null ? null : detectCashProfitQualityDivergence(pf, config, company, await divergenceContext(db, pf));
+  const context = db === null ? { priorYearEnd: null, cpi: shippedCpiSeries() } : await findingContext(db, pf);
+  const b = detectCashProfitQualityDivergence(pf, config, company, context);
   if (b) s2.push(b);
-  const c = detectRestatementTripwire(pf, config);
+  const c = detectRestatementTripwire(pf, config, context);
   if (c) s3.push(c);
 }
 for (const list of [s1, s2, s3]) list.sort((x, y) => y.severity_rank_score - x.severity_rank_score);
@@ -115,7 +116,7 @@ console.log(`\n=== S3: 3-COLUMN BALANCE SHEET RESTATEMENT -> ${s3.length} compan
 for (const item of s3) {
   const m = item.summary_metrics;
   console.log(
-    `  ${item.company_code.padEnd(6)} (#${item.disclosure_id}) | Restated BS rows: ${String(m.restated_balance_sheet_line_count).padStart(3)} | ` +
+    `  ${item.company_code.padEnd(6)} (#${item.disclosure_id}) | Restated BS rows: ${String(m.restated_balance_sheet_line_count).padStart(3)} | changed: ${String(m.changed_balance_sheet_line_count ?? "?").padStart(3)} | ` +
       `Col-6 header: ${m.third_column_period_label}`,
   );
 }

@@ -465,7 +465,7 @@ describe("running S1–S3 and storing steps and inputs", () => {
         "profit_cash_divergence",
         (p: typeof parsed) => detectCashProfitQualityDivergence(p, CONFIG, MANUFACTURING, contextOf(yearEndFiling())),
       ],
-      ["restated_comparatives", (p: typeof parsed) => detectRestatementTripwire(p, CONFIG)],
+      ["restated_comparatives", (p: typeof parsed) => detectRestatementTripwire(p, CONFIG, contextOf(yearEndFiling()))],
     ] as const) {
       const expected = detect(parsed) as SignalObject;
       const calc = await readCalculation(db, {
