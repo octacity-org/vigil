@@ -5,7 +5,8 @@
  * Start-up, in order: read the settings file (#195), open Zova and run its migrations, connect DuckDB (it migrates
  * itself), then start the processor, the collector (poller with downloads, #50; reconciler, #205) and the API. `/v1/ready`
  * answers 200 only between a finished start-up and the start of shutdown. Once ready, the findings computed under other
- * thresholds or company types than this release's are computed again, one company per write job (#403).
+ * thresholds or company types than this release's are computed again, one company per write job (#403), then the metrics
+ * stored under other definitions, one report per write job (#518).
  *
  * The processor runs the pending `report_stored` events through the write queue (#197): at start, after each
  * collector run that stored files, and every `PROCESS_EVERY_MS` for events stored by other means (`bun run import`).
@@ -34,6 +35,7 @@ import { loadConfig } from "./config.ts";
 import type { LinkResult } from "./corrections.ts";
 import { close, connect, type Database, readerOf } from "./db.ts";
 import type { KapClient } from "./kap.ts";
+import { METRIC_DEFINITIONS_VERSION, reportsWithStaleMetrics } from "./metrics-store.ts";
 import { type PollResult, startPolling } from "./poller.ts";
 import { loadInto, type ProcessSummary, processPending } from "./processor.ts";
 import { quarterDownloads } from "./quarter-downloads.ts";
@@ -41,6 +43,7 @@ import { QueueClosedError, WriteQueue } from "./queue.ts";
 import { type Reconciliation, startReconciling } from "./reconcile.ts";
 import type { PendingDownloads } from "./report-downloads.ts";
 import { companiesWithStaleFindings, recomputeCompanyFindings } from "./report-findings.ts";
+import { computeAndStore } from "./report-metrics.ts";
 import { defaultSettingsPath, readSettings, type StoredSettings } from "./settings.ts";
 import { migrateStore } from "./store-schema.ts";
 import { openStore, type Store, upgradeMessage } from "./zova.ts";
@@ -102,7 +105,7 @@ export interface VigilServer {
   store: Store;
   db: Database;
   queue: WriteQueue;
-  /** Resolves when the processor has nothing left to do and the start's findings are computed again (tests). */
+  /** Resolves when the processor has nothing left to do and the start's findings and metrics are computed again (tests). */
   processed(): Promise<void>;
   /** Resolves when no company metadata refresh is running (tests). */
   companiesRefreshed(): Promise<void>;
@@ -335,9 +338,31 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     }
     log("info", "findings computed again", { companies: stale.length });
   };
-  const findingsRun = refreshFindings().catch((e) => {
-    if (!(e instanceof QueueClosedError)) log("error", "computing findings again failed", { error: describe(e) });
-  });
+  // Metrics stored under other definitions than this release's (#518). A metric reads only the reports' own figures,
+  // never another stored metric, so the order does not matter. A report that fails keeps its old values and does not
+  // hold up the others; it is tried again at the next start.
+  const refreshStoredMetrics = async (): Promise<void> => {
+    const stale = await queue.add("find metrics to compute again", () => reportsWithStaleMetrics(db));
+    if (stale.length === 0) return;
+    log("info", "computing metrics again", { reports: stale.length, definitions: METRIC_DEFINITIONS_VERSION });
+    let failed = 0;
+    for (const id of stale) {
+      try {
+        await queue.add("compute metrics again", () => computeAndStore(db, id));
+      } catch (e) {
+        if (e instanceof QueueClosedError) throw e;
+        failed += 1; // the queue has logged it
+      }
+    }
+    log(failed > 0 ? "warn" : "info", "metrics computed again", { reports: stale.length - failed, failed });
+  };
+  const failedRun = (what: string) => (e: unknown) => {
+    if (!(e instanceof QueueClosedError)) log("error", `computing ${what} again failed`, { error: describe(e) });
+  };
+  const refreshRun = refreshFindings()
+    .catch(failedRun("findings"))
+    .then(refreshStoredMetrics)
+    .catch(failedRun("metrics"));
 
   let stopped: Promise<StopResult> | null = null;
   const stop = (stopOptions: { timeoutMs?: number } = {}): Promise<StopResult> => {
@@ -349,9 +374,9 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       const steps: [string, () => Promise<unknown>][] = [
         ["collector", () => Promise.all(collectors.map((c) => c.stop()))],
         ["downloads", () => downloads?.stop() ?? Promise.resolve()],
-        // Closing the queue makes the next job of the processor, and of the findings computed again, fail with
+        // Closing the queue makes the next job of the processor, and of the values computed again, fail with
         // QueueClosedError, which ends their run.
-        ["processor", () => Promise.all([queue.close(), processing ?? Promise.resolve(), findingsRun])],
+        ["processor", () => Promise.all([queue.close(), processing ?? Promise.resolve(), refreshRun])],
         // It reads the archive (the sector reading); its update finds the queue closed and is dropped.
         ["company metadata", () => companiesRun ?? Promise.resolve()],
         ["api", () => api.stop()],
@@ -393,7 +418,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     db,
     queue,
     processed: async () => {
-      await findingsRun;
+      await refreshRun;
       if (processing !== null || again) await new Promise<void>((r) => idle.push(r));
     },
     companiesRefreshed: () => companiesRun ?? Promise.resolve(),

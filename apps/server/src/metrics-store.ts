@@ -12,7 +12,10 @@ import { type Database, rows } from "./db.ts";
 export type MetricUnit = "TRY" | "ratio" | "bps" | "days" | "count";
 export type PeriodType = "point_in_time" | "cumulative" | "three_month" | "ttm";
 
-/** The version of the metric definitions in this release, as in the API's `definition.version`. */
+/**
+ * The version of the metric definitions in this release, as in the API's `definition.version`. Raise it with every
+ * change to what a metric computes: the server computes values stored under another version again at its next start.
+ */
 export const METRIC_DEFINITIONS_VERSION = "2026-12-25";
 
 /** Where an input was read: one cell of a report. */
@@ -155,4 +158,19 @@ export async function readMetrics(db: Database, disclosureId: number): Promise<R
       )
       .map(({ metric_code, period_type, period_end, ...rest }) => rest),
   }));
+}
+
+/**
+ * The reports whose stored metrics were computed under other definitions than `version`, newest first. A change to the
+ * definitions comes with a new release and touches no report, so nothing else would compute these again (#518).
+ */
+export async function reportsWithStaleMetrics(db: Database, version = METRIC_DEFINITIONS_VERSION): Promise<number[]> {
+  const stale = await rows(
+    db,
+    `SELECT r.disclosure_id FROM reports r
+     WHERE EXISTS (SELECT 1 FROM metrics m WHERE m.disclosure_id = r.disclosure_id AND m.definition_version <> $1)
+     ORDER BY r.year DESC, r.quarter DESC, r.disclosure_id DESC`,
+    [version],
+  );
+  return stale.map((r) => Number(r.disclosure_id));
 }
