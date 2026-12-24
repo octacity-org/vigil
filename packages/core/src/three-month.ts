@@ -13,12 +13,13 @@
  *
  *        3 months = year to date − previous year to date × CPI(period end) / CPI(previous period end)
  *
- *    In a year-end report: Q4 = 12M − 9M × CPI ratio (`docs/VIGIL.md`, TMS 29).
+ *    In a year-end report: Q4 = 12M − 9M × CPI ratio (`docs/VIGIL.md`, TMS 29). A company that does not restate for
+ *    inflation gets the plain difference (`restatesForInflation`, #514).
  *
  * Checked on the archive: Q2 and Q3 2024 revenue derived this way from the previous report matched the 6- and 9-month
  * reports' own 3-month columns within 1% for 400 of 488 and 421 of 503 general-template companies (KATMR to the TL).
- * The rest are mostly companies whose functional currency is not TL (EREGL, ENKAI, BRSAN): they translate each period
- * at its own exchange rates instead of restating with CPI, so a CPI-derived quarter is not their reported quarter.
+ * The rest are mostly companies whose functional currency is not TL (EREGL, ENKAI, BRSAN): they do not restate with the
+ * CPI, and their reported quarter is the plain difference of the two reports (#514).
  * That is why a reported 3-month column always wins and a derived value is always marked.
  *
  * Every derived value says so (`source`), with the CPI factor and the adjusted amount, so the step can be shown.
@@ -29,7 +30,8 @@ import { type IsoDate, isoDate, nextDay } from "./dates.ts";
 import { collect, type Input, notComputable, ok, type Result } from "./result.ts";
 import { applyFactor } from "./ttm.ts";
 
-export type ThreeMonthSource = "reported" | "derived_within_report" | "derived_with_cpi";
+/** `derived_as_filed`: across reports of a company that does not restate for inflation, so without a CPI factor. */
+export type ThreeMonthSource = "reported" | "derived_within_report" | "derived_with_cpi" | "derived_as_filed";
 
 export interface FlowPeriod {
   start: IsoDate;
@@ -45,7 +47,7 @@ export interface ThreeMonth {
   derived: boolean;
   /** CPI(period end) / CPI(previous period end); only for `derived_with_cpi`. */
   cpi_factor: Fraction | null;
-  /** The previous year to date in this report's prices, rounded to whole TL; only for `derived_with_cpi`. */
+  /** The previous year to date in this report's prices, whole TL; only when derived across reports. */
   previous_adjusted: bigint | null;
 }
 
@@ -86,8 +88,8 @@ export interface ThreeMonthInputs {
   previous?: Input<bigint>;
   /** Period end of the previous report; null or undefined when it is not available. */
   previousEnd?: IsoDate | null;
-  /** Needed only to derive across reports. */
-  cpi?: CpiSeries;
+  /** Needed only to derive across reports; null for a company that does not restate for inflation (#514). */
+  cpi?: CpiSeries | null;
 }
 
 /** The last quarter (3 months to the period end) of a cumulative flow. */
@@ -142,15 +144,16 @@ export function threeMonthFlow(i: ThreeMonthInputs): Result<ThreeMonth> {
       `cpi:${expectedEnd.slice(0, 7)}`,
     ]);
   }
-  const f = cpiFactor(i.cpi, i.period.end, expectedEnd);
-  if (f.status !== "ok") return { status: "not_computable", reason: f.reason };
-  const adjusted = applyFactor(c.values[previousName] as bigint, f.factor);
+  const f = i.cpi === null ? null : cpiFactor(i.cpi, i.period.end, expectedEnd);
+  if (f !== null && f.status !== "ok") return { status: "not_computable", reason: f.reason };
+  const filed = c.values[previousName] as bigint;
+  const adjusted = f === null ? filed : applyFactor(filed, f.factor);
   return ok({
     value: (c.values[i.name] as bigint) - adjusted,
     period: quarter,
-    source: "derived_with_cpi",
+    source: f === null ? "derived_as_filed" : "derived_with_cpi",
     derived: true,
-    cpi_factor: f.factor,
+    cpi_factor: f === null ? null : f.factor,
     previous_adjusted: adjusted,
   });
 }
