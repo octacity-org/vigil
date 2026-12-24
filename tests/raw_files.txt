@@ -45,3 +45,6 @@
 2025_4/KOPOL_1557717_2025_4.xls
 2025_3/KOPOL_1509235_2025_3.xls
 2025_3/BIOEN_1513423_2025_3.xls
+
+# packages/core/test/working-capital-gaps.test.ts (#63)
+2026_2/SDTTR_1651800_2026_2.xls
