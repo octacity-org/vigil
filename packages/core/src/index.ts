@@ -18,3 +18,4 @@ export * from "./signals.ts";
 export * from "./text.ts";
 export * from "./three-month.ts";
 export * from "./ttm.ts";
+export * from "./working-capital.ts";
