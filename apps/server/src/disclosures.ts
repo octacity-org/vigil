@@ -98,6 +98,19 @@ export function istanbulToday(now: Date): IsoDate {
   return new Date(now.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** Reports of a period are looked for in this many days after it: late filings and corrections included. */
+export const REPORT_DAYS = 270;
+
+/** The days on which the reports of a quarter are published: the day after it ends, `REPORT_DAYS` days, up to today. */
+export function reportDays(year: number, quarter: number, today: IsoDate): { from: IsoDate; to: IsoDate } {
+  const end = isoDate(year, quarter * 3, [31, 30, 30, 31][quarter - 1] ?? 0);
+  if (end === null) throw new RangeError(`not a quarter: ${year}/${quarter}`);
+  const from = nextDay(end);
+  let to = from;
+  for (let i = 1; i < REPORT_DAYS && to < today; i++) to = nextDay(to);
+  return { from, to };
+}
+
 const PUBLISH_RE = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
 
 /** `17.08.2026 19:05:18` → `2026-08-17T19:05:18`. */
