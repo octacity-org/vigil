@@ -8,7 +8,7 @@
  *   its deflate stream until it ends, never by searching for the next `PK` signature, which can occur inside
  *   compressed data.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { emptyQuarterImport, importQuarter, type QuarterImport } from "./import.ts";
@@ -325,7 +325,12 @@ export async function downloadToStore(
   year: number,
   quarter: number,
   rawDir: string,
-  options: DownloadOptions & { now?: () => Date; onFile?: (done: number, total: number) => void } = {},
+  options: DownloadOptions & {
+    now?: () => Date;
+    onFile?: (done: number, total: number) => void;
+    /** Compare every stored copy with its file (`importQuarter`). */
+    verify?: boolean;
+  } = {},
 ): Promise<{ download: DownloadResult; stored: QuarterImport }> {
   const download = await downloadQuarter(year, quarter, rawDir, options);
   const dir = join(rawDir, `${year}_${quarter}`);
@@ -337,8 +342,39 @@ export async function downloadToStore(
     source: "download",
     sourceUrl: `${KAP_ORIGIN}${path}`,
     onFile: options.onFile,
+    verify: options.verify,
   });
   return { download, stored };
+}
+
+/** What a download leaves in its folder: a quarter's extracted files, its zip and an unfinished zip. */
+const QUARTER_ENTRY = /^(\d{4})_([1-4])(?:\.zip|\.zip\.part)?$/;
+
+/**
+ * Delete what the downloads of the quarters `drop` selects left in `dir` (#534). Only for a folder of the server's own:
+ * `data/raw` also has the files developers keep. Anything not named like a download is left alone, links are removed
+ * without following them, and an entry that cannot be deleted (a file another program has open on Windows) is left for
+ * the next start. Returns the names deleted.
+ */
+export function deleteDownloads(dir: string, drop: (year: number, quarter: number) => boolean): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return []; // nothing downloaded yet, or the folder cannot be read
+  }
+  const deleted: string[] = [];
+  for (const name of names) {
+    const m = QUARTER_ENTRY.exec(name);
+    if (m === null || !drop(Number(m[1]), Number(m[2]))) continue;
+    try {
+      rmSync(join(dir, name), { recursive: true, force: true });
+      deleted.push(name);
+    } catch {
+      // tried again at the next start
+    }
+  }
+  return deleted;
 }
 
 /** Read a list of raw files, one `{year}_{quarter}/{file name}` per line; `#` starts a comment. Grouped by quarter. */

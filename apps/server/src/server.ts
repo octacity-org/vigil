@@ -43,11 +43,12 @@ import { loadConfig } from "./config.ts";
 import type { LinkResult } from "./corrections.ts";
 import { close, connect, type Database, readerOf } from "./db.ts";
 import type { Disclosure } from "./disclosures.ts";
+import { deleteDownloads } from "./downloader.ts";
 import type { KapClient } from "./kap.ts";
 import { METRIC_DEFINITIONS_VERSION, reportsWithStaleMetrics } from "./metrics-store.ts";
 import { type PollResult, startPolling } from "./poller.ts";
 import { loadInto, type ProcessSummary, processPending } from "./processor.ts";
-import { quarterDownloads } from "./quarter-downloads.ts";
+import { deleteFinishedDownloads, quarterDownloads } from "./quarter-downloads.ts";
 import { finishRemoval, unfinishedRemovals } from "./quarter-storage.ts";
 import { QueueClosedError, WriteQueue } from "./queue.ts";
 import { type Reconciliation, startReconciling } from "./reconcile.ts";
@@ -329,6 +330,19 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       .catch(() => {}); // the queue has logged it; tried again at the next start
   }
 
+  // The collector's downloads go here, not to `raw`: that folder also has the files of `bun run download` (#534). The
+  // first download and the reconciler each have their own, since both can work on the same quarter.
+  const incoming = {
+    downloads: join(dataDir, "incoming", "downloads"),
+    reconcile: join(dataDir, "incoming", "reconcile"),
+  };
+  // What a stop left behind. Nothing reads these files again: a quarter not done yet is downloaded from the start.
+  const leftOver = [
+    ...deleteFinishedDownloads(store, incoming.downloads),
+    ...deleteDownloads(incoming.reconcile, () => true),
+  ];
+  if (leftOver.length > 0) log("info", "deleted files of finished downloads", { deleted: leftOver });
+
   const collectors: { stop: () => Promise<void> }[] = [];
   let downloads: Downloads | null = null;
   let api: RunningServer;
@@ -356,7 +370,8 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
         }),
         startReconciling(store, {
           kap: options.kap,
-          rawDir: join(dataDir, "raw"),
+          rawDir: incoming.reconcile,
+          temporary: true,
           onReconcile: (r: Reconciliation) => {
             log(r.error === null ? "info" : "warn", "quarter reconciled", {
               year: r.year,
@@ -374,7 +389,8 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     // The first download of the chosen quarters (#206, #227); the processor loads what it stored.
     downloads = new Downloads(store, {
       kap: options.kap,
-      rawDir: join(dataDir, "raw"),
+      rawDir: incoming.downloads,
+      temporary: true,
       now,
       onFinished: () => runProcessor(),
       onError: (e) => log("error", "quarter download failed", { error: describe(e) }),

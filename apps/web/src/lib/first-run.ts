@@ -5,7 +5,10 @@
  */
 import type { DownloadEvent, DownloadState, Meta, QuarterDownloadStatus } from "@vigil/api-types";
 
-/** Unpacked KAP raw files take roughly 1 GB per quarter (#165). */
+/**
+ * What a stored quarter takes, archive and database together (#534): 974 MB for 2026/2 and 931 MB for 2025/2, measured on
+ * 2026-12-28. The extracted files, about as much again, are deleted once the quarter is stored.
+ */
 export const ESTIMATED_BYTES_PER_QUARTER = 1_000_000_000;
 
 /** First quarter with KAP bulk financial statement downloads. */
@@ -55,7 +58,7 @@ export function buildQuarterOptions(options: { from?: string; to?: string } = {}
   return result;
 }
 
-/** Estimated unpacked disk bytes required for newly selected quarters not already loaded. */
+/** Estimated disk bytes required for newly selected quarters not already loaded. */
 export function estimateDiskBytes(
   selectedQuarters: readonly string[],
   alreadyLoadedQuarters: readonly string[],
