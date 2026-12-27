@@ -63,6 +63,8 @@ export interface ListOptions {
   cache?: DisclosureCache;
   /** Current time; replaceable in tests. */
   now?: () => Date;
+  /** Once aborted, the next window is not asked for and the abort is thrown. */
+  signal?: AbortSignal;
 }
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -200,6 +202,7 @@ export async function listDisclosures(query: DisclosureQuery, options: ListOptio
     const key = JSON.stringify(body);
     let list = options.cache?.get(key);
     if (list === undefined) {
+      options.signal?.throwIfAborted();
       const answer = await client.json<unknown>(DISCLOSURE_LIST_PATH, { json: body });
       if (!Array.isArray(answer)) {
         // KAP answers errors as an object, e.g. {"success": false, "errorMessage": "HTTP 400 - "}.

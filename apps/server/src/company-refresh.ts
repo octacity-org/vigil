@@ -50,10 +50,12 @@ export interface CompanyRefreshOptions {
    */
   write?: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
   /**
-   * Disclosures already read, by id: KAP is not asked for them again. A disclosure's company and title do not change.
-   * `addWaitingCompanies` adds the ones it read.
+   * Financial reports already read, by disclosure id: the refresh does not ask KAP for them again.
+   * `addWaitingCompanies` adds the ones it read; the caller clears the map once the refresh has used them.
    */
   known?: Map<number, Disclosure>;
+  /** Aborted at shutdown: KAP is not asked for the rest, since the result could no longer be written. */
+  signal?: AbortSignal;
   /** For computing the findings again; the active configuration and the reviewed company types by default. */
   findings?: FindingsRefreshOptions;
 }
@@ -97,7 +99,10 @@ export async function refreshCompanyMetadata(
   const range = publicationRange(latest.filter((r) => !known.has(r.disclosure_id)));
   // Both reads come first: a KAP error leaves the database as it was.
   const listed =
-    range === null ? [] : await list({ ...range, classes: ["FR"] }, { kap: options.kap, now: options.now });
+    range === null
+      ? []
+      : await list({ ...range, classes: ["FR"] }, { kap: options.kap, now: options.now, signal: options.signal });
+  options.signal?.throwIfAborted();
   const disclosures = [...known.values(), ...listed];
   const { reading } = await sectors(store, { kap: options.kap, now: options.now });
   const write = options.write ?? ((_name, fn) => fn());
@@ -124,12 +129,15 @@ interface WaitingCompany {
   reports: { disclosure_id: number; year: number; quarter: number }[];
 }
 
-/** The companies of the pending `report_stored` events that have no member id yet. */
+/**
+ * The companies of the pending `report_stored` events that have no member id yet. The pending events are a subquery and
+ * not a join: `raw_files` has no index on `object_id` alone, so a join reads the whole table once per event.
+ */
 async function waitingCompanies(db: Database, store: Store): Promise<WaitingCompany[]> {
   const found = store.query(
     `SELECT DISTINCT company_code, disclosure_id, year, quarter FROM raw_files
-     WHERE company_code IN (SELECT f.company_code FROM raw_files f JOIN events e ON e.subject = f.object_id
-                            WHERE e.type = 'report_stored' AND e.handled_at IS NULL)
+     WHERE company_code IN (SELECT company_code FROM raw_files WHERE object_id IN
+       (SELECT subject FROM events WHERE type = 'report_stored' AND handled_at IS NULL))
      ORDER BY company_code, year, quarter, disclosure_id`,
   );
   if (found.length === 0) return [];
@@ -176,27 +184,35 @@ export async function addWaitingCompanies(
   options: WaitingCompaniesOptions = {},
 ): Promise<AddedCompanies | null> {
   const asked = options.asked ?? new Set<string>();
-  const waiting = (await waitingCompanies(db, store)).filter((c) => !asked.has(c.company_code));
-  if (waiting.length === 0) return null;
   const today = istanbulToday((options.now ?? (() => new Date()))());
-  const days = waiting.map((c) => {
+  const newestDays = (c: WaitingCompany) => {
     const newest = c.reports[c.reports.length - 1] as WaitingCompany["reports"][number];
     return reportDays(newest.year, newest.quarter, today);
-  });
+  };
+  // A file named after a quarter that has not ended has no publication days yet.
+  const waiting = (await waitingCompanies(db, store)).filter(
+    (c) => !asked.has(c.company_code) && newestDays(c).from <= today,
+  );
+  if (waiting.length === 0) return null;
+  const days = waiting.map(newestDays);
   const to = days.map((d) => d.to).sort()[days.length - 1] as string;
   let earliest = to;
   for (let i = 1; i < WAITING_DAYS; i++) earliest = previousDay(earliest);
   const from = [earliest, days.map((d) => d.from).sort()[0] as string].sort()[1] as string;
   const list = options.listDisclosures ?? listDisclosures;
-  const listed = await list({ from, to, classes: ["FR"] }, { kap: options.kap, now: options.now });
+  const listed = await list(
+    { from, to, classes: ["FR"] },
+    { kap: options.kap, now: options.now, signal: options.signal },
+  );
+  options.signal?.throwIfAborted();
   const { reading } = await (options.refreshSectors ?? refreshSectors)(store, { kap: options.kap, now: options.now });
   for (const c of waiting) asked.add(c.company_code);
+  for (const d of listed) if (d.title === "Finansal Rapor") options.known?.set(d.disclosure_id, d);
 
   const byId = new Map(listed.map((d) => [d.disclosure_id, d]));
   const latest: LatestReport[] = waiting.map((c) => {
     // The newest report KAP listed; without one, `companyRows` gives the company as missing.
     const found = c.reports.map((r) => byId.get(r.disclosure_id)).filter((d) => d !== undefined);
-    for (const d of found) options.known?.set(d.disclosure_id, d);
     const newest = found.reduce<Disclosure | null>(
       (a, d) => (a === null || d.published_at > a.published_at ? d : a),
       null,

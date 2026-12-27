@@ -201,8 +201,11 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
   // Company metadata (#399): after start-up, after a processor run that loaded reports, and once a day; one run at a
   // time. The KAP reads run outside the write queue; only the update goes through it.
   const now = options.now ?? (() => new Date());
-  // Disclosures read before a run, so the refresh after it does not ask KAP for them again (#532).
+  // Disclosures read before a run, so the refresh after it does not ask KAP for them again (#532). Cleared by that
+  // refresh: the daily one reads them again.
   const known = new Map<number, Disclosure>();
+  // Aborted at shutdown, so neither read asks KAP for what can no longer be written.
+  const kapReads = new AbortController();
   const asked = new Set<string>();
   const refreshCompanies =
     options.refreshCompanies !== undefined
@@ -214,6 +217,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
               kap: options.kap,
               write,
               known,
+              signal: kapReads.signal,
               findings: { companyTypes: options.companyTypes },
             });
   const addCompanies =
@@ -227,6 +231,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
               write,
               known,
               asked,
+              signal: kapReads.signal,
               findings: { companyTypes: options.companyTypes },
             });
   let companiesDue = true;
@@ -240,6 +245,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     companiesRun = refreshCompanies(db, store, (name, fn) => queue.add(name, fn))
       .then((u) => {
         companiesNextAt = now().getTime() + COMPANIES_EVERY_MS;
+        known.clear();
         log(u.missing.length > 0 ? "warn" : "info", "company metadata refreshed", {
           updated: u.rows.length,
           without_disclosure: u.missing,
@@ -250,7 +256,9 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       })
       .catch((e) => {
         companiesNextAt = now().getTime() + COMPANIES_RETRY_MS;
-        if (!(e instanceof QueueClosedError)) log("warn", "company metadata refresh failed", { error: describe(e) });
+        if (!stopping && !(e instanceof QueueClosedError)) {
+          log("warn", "company metadata refresh failed", { error: describe(e) });
+        }
       })
       .finally(() => {
         companiesRun = null;
@@ -279,7 +287,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
         })
         .catch((e) => {
           givenUp = true;
-          if (e instanceof QueueClosedError) return;
+          if (stopping || e instanceof QueueClosedError) return;
           log("warn", "company metadata not read before processing", { error: describe(e) });
         })
         .finally(() => {
@@ -401,6 +409,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     stopping = true;
     cancelTimer();
     endWait();
+    kapReads.abort();
     await Promise.allSettled(collectors.map((c) => c.stop()));
     await Promise.all([queue.close(), processing ?? Promise.resolve()]);
     close(db);
@@ -459,6 +468,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       stopping = true;
       cancelTimer();
       endWait();
+      kapReads.abort();
       log("info", "shutting down");
       const steps: [string, () => Promise<unknown>][] = [
         ["collector", () => Promise.all(collectors.map((c) => c.stop()))],
