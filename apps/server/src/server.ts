@@ -177,7 +177,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
       return;
     }
     again = false;
-    processing = processPending(store, queue, { handle, beforeBatch: newCompaniesFirst() })
+    processing = processPending(store, queue, { handle, beforeBatch: newCompaniesFirst })
       .then((s: ProcessSummary) => {
         // Newly loaded reports may be companies without metadata yet, or newer reports of known ones.
         if (s.processed > 0) companiesDue = true;
@@ -201,8 +201,8 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
   // Company metadata (#399): after start-up, after a processor run that loaded reports, and once a day; one run at a
   // time. The KAP reads run outside the write queue; only the update goes through it.
   const now = options.now ?? (() => new Date());
-  // Disclosures read before a run, so the refresh after it does not ask KAP for them again (#532). Cleared by that
-  // refresh: the daily one reads them again.
+  // Disclosures read before a run, so the refresh after it does not ask KAP for them again (#532). Cleared once
+  // no run is in progress: the daily refresh reads them again.
   const known = new Map<number, Disclosure>();
   // Aborted at shutdown, so neither read asks KAP for what can no longer be written.
   const kapReads = new AbortController();
@@ -231,6 +231,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
               write,
               known,
               asked,
+              turn: () => companiesRun ?? Promise.resolve(),
               signal: kapReads.signal,
               findings: { companyTypes: options.companyTypes },
             });
@@ -245,7 +246,8 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     companiesRun = refreshCompanies(db, store, (name, fn) => queue.add(name, fn))
       .then((u) => {
         companiesNextAt = now().getTime() + COMPANIES_EVERY_MS;
-        known.clear();
+        newCompaniesNextAt = 0; // KAP answers
+        if (processing === null) known.clear();
         log(u.missing.length > 0 ? "warn" : "info", "company metadata refreshed", {
           updated: u.rows.length,
           without_disclosure: u.missing,
@@ -268,43 +270,44 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
   };
 
   // The metadata of new companies, read before their reports are processed (#532). After a KAP error or the time limit
-  // the run goes on without waiting again; the refresh after it, or the next run, tries again. Shutdown ends the wait.
+  // this and later runs go on without waiting, until a refresh succeeds or an hour has passed. Shutdown ends the wait.
   let newCompaniesRun: Promise<void> | null = null;
+  let newCompaniesNextAt = 0;
   let endWait: () => void = () => {};
-  function newCompaniesFirst(): () => Promise<void> {
-    let givenUp = false;
-    return async () => {
-      if (addCompanies === null || givenUp || stopping) return;
-      newCompaniesRun ??= (companiesRun ?? Promise.resolve())
-        .then(() => (stopping ? null : addCompanies(db, store, (name, fn) => queue.add(name, fn))))
-        .then((a) => {
-          if (a === null) return;
-          log("info", "company metadata read before processing", {
-            added: a.added.length,
-            without_disclosure: a.missing,
-            reclassified: a.reclassified.length,
-          });
-        })
-        .catch((e) => {
-          givenUp = true;
-          if (stopping || e instanceof QueueClosedError) return;
-          log("warn", "company metadata not read before processing", { error: describe(e) });
-        })
-        .finally(() => {
-          newCompaniesRun = null;
-        });
-      let cancelLimit: () => void = () => {};
-      const limit = new Promise<void>((done) => {
-        cancelLimit = schedule(() => {
-          givenUp = true;
-          log("warn", "processing without waiting for company metadata", { waited_ms: COMPANIES_WAIT_MS });
-          done();
-        }, COMPANIES_WAIT_MS);
-        endWait = done;
-      });
-      await Promise.race([newCompaniesRun, limit]);
-      cancelLimit();
+  async function newCompaniesFirst(): Promise<void> {
+    if (addCompanies === null || stopping || now().getTime() < newCompaniesNextAt) return;
+    const goOn = () => {
+      newCompaniesNextAt = now().getTime() + COMPANIES_RETRY_MS;
     };
+    newCompaniesRun ??= addCompanies(db, store, (name, fn) => queue.add(name, fn))
+      .then((a) => {
+        if (a === null) return;
+        newCompaniesNextAt = 0; // KAP answers, also after the time limit
+        log("info", "company metadata read before processing", {
+          added: a.added.length,
+          without_disclosure: a.missing,
+          reclassified: a.reclassified.length,
+        });
+      })
+      .catch((e) => {
+        goOn();
+        if (stopping || e instanceof QueueClosedError) return;
+        log("warn", "company metadata not read before processing", { error: describe(e) });
+      })
+      .finally(() => {
+        newCompaniesRun = null;
+      });
+    let cancelLimit: () => void = () => {};
+    const limit = new Promise<void>((done) => {
+      cancelLimit = schedule(() => {
+        goOn();
+        log("warn", "processing without waiting for company metadata", { waited_ms: COMPANIES_WAIT_MS });
+        done();
+      }, COMPANIES_WAIT_MS);
+      endWait = done;
+    });
+    await Promise.race([newCompaniesRun, limit]);
+    cancelLimit();
   }
 
   let cancelTimer: () => void = () => {};

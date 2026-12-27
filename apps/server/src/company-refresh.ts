@@ -50,8 +50,8 @@ export interface CompanyRefreshOptions {
    */
   write?: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
   /**
-   * Financial reports already read, by disclosure id: the refresh does not ask KAP for them again.
-   * `addWaitingCompanies` adds the ones it read; the caller clears the map once the refresh has used them.
+   * Financial reports already read, by disclosure id: the refresh does not ask KAP for them again. Both functions add
+   * the ones they read; the caller clears the map, so that later refreshes read them again.
    */
   known?: Map<number, Disclosure>;
   /** Aborted at shutdown: KAP is not asked for the rest, since the result could no longer be written. */
@@ -66,6 +66,10 @@ export interface CompanyRefresh extends CompanyUpdate {
   /** Companies whose classification for the real-sector rule changed; their findings were computed again. */
   reclassified: string[];
 }
+
+const remember = (known: Map<number, Disclosure>, listed: readonly Disclosure[]): void => {
+  for (const d of listed) known.set(d.disclosure_id, d);
+};
 
 /** Each company's classification for the real-sector rule, as text, so two readings can be compared. */
 async function classifications(db: Database, options: FindingsRefreshOptions): Promise<Map<string, string>> {
@@ -103,7 +107,8 @@ export async function refreshCompanyMetadata(
       ? []
       : await list({ ...range, classes: ["FR"] }, { kap: options.kap, now: options.now, signal: options.signal });
   options.signal?.throwIfAborted();
-  const disclosures = [...known.values(), ...listed];
+  remember(known, listed);
+  const disclosures = [...known.values()];
   const { reading } = await sectors(store, { kap: options.kap, now: options.now });
   const write = options.write ?? ((_name, fn) => fn());
   const findings = options.findings ?? {};
@@ -160,6 +165,8 @@ async function waitingCompanies(db: Database, store: Store): Promise<WaitingComp
 export interface WaitingCompaniesOptions extends CompanyRefreshOptions {
   /** Companies already asked for: they are not asked for again, and the ones asked for now are added. */
   asked?: Set<string>;
+  /** Awaited before KAP is asked, and only when a company waits: the server's refresh in progress. */
+  turn?: () => Promise<void>;
 }
 
 export interface AddedCompanies {
@@ -194,6 +201,8 @@ export async function addWaitingCompanies(
     (c) => !asked.has(c.company_code) && newestDays(c).from <= today,
   );
   if (waiting.length === 0) return null;
+  await options.turn?.();
+  options.signal?.throwIfAborted();
   const days = waiting.map(newestDays);
   const to = days.map((d) => d.to).sort()[days.length - 1] as string;
   let earliest = to;
@@ -207,7 +216,7 @@ export async function addWaitingCompanies(
   options.signal?.throwIfAborted();
   const { reading } = await (options.refreshSectors ?? refreshSectors)(store, { kap: options.kap, now: options.now });
   for (const c of waiting) asked.add(c.company_code);
-  for (const d of listed) if (d.title === "Finansal Rapor") options.known?.set(d.disclosure_id, d);
+  if (options.known !== undefined) remember(options.known, listed);
 
   const byId = new Map(listed.map((d) => [d.disclosure_id, d]));
   const latest: LatestReport[] = waiting.map((c) => {
