@@ -136,14 +136,20 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
  */
 export const LOCAL_HOST_NAMES: readonly string[] = ["127.0.0.1", "localhost", "server"];
 
+/** Whether a request was made to one of `LOCAL_HOST_NAMES`; the port does not matter. */
+export function isLocalHost(headers: Headers, url: string): boolean {
+  const host = headers.get("host") ?? new URL(url).host;
+  return LOCAL_HOST_NAMES.includes(host.replace(/:\d+$/, "").toLowerCase());
+}
+
 /**
  * Whether a request comes from another web site or was made to another host name, from headers the browser sets and a
  * page cannot change. Requests without them (curl, scripts, the web app's own server) are not a browser's. Used by the
  * API and by the web app's proxy.
  */
 export function isForeignRequest(headers: Headers, url: string): boolean {
+  if (!isLocalHost(headers, url)) return true;
   const host = headers.get("host") ?? new URL(url).host;
-  if (!LOCAL_HOST_NAMES.includes(host.replace(/:\d+$/, "").toLowerCase())) return true;
   const site = headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin" && site !== "none") return true;
   const origin = headers.get("origin");

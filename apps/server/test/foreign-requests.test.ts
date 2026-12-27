@@ -63,6 +63,9 @@ const ROUTES = [
   ["POST", "/rebuild"],
   ["DELETE", "/quarters/2026-2"],
   ["GET", "/no-such-route"],
+  // Hono before 4.13.16 skipped middleware for a path with an encoded line break.
+  ["GET", "/%0A"],
+  ["GET", "/settings%E2%80%A8"],
 ] as const;
 const port = () => server.port;
 
