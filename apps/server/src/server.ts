@@ -242,6 +242,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     // While the processor reads new companies, the refresh waits: it stays due and runs after that.
     if (stopping || refreshCompanies === null || companiesRun !== null || newCompaniesRun !== null) return;
     if (!companiesDue && now().getTime() < companiesNextAt) return;
+    if (!companiesDue) known.clear(); // the daily refresh, or one after an error, reads everything again
     companiesDue = false;
     companiesRun = refreshCompanies(db, store, (name, fn) => queue.add(name, fn))
       .then((u) => {
