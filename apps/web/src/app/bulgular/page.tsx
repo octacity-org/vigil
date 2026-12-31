@@ -87,7 +87,14 @@ export default async function FindingsPage({
         )}
       </div>
 
-      <form method="get" action="/bulgular" className="filter-form" aria-label="Bulguları süz ve sırala">
+      {/* The key makes the selects follow a link on this page: React keeps their old choice otherwise. */}
+      <form
+        key={findingListHref(shown)}
+        method="get"
+        action="/bulgular"
+        className="filter-form"
+        aria-label="Bulguları süz ve sırala"
+      >
         {/* Each label wraps its select, so no element id is needed (a server component has no useId). */}
         <label className="form-field">
           <span className="form-field-label">Kural</span>

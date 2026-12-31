@@ -7,18 +7,20 @@ import { formatQuarter } from "../lib/settings-ui.ts";
 import { formatValue } from "../lib/values.ts";
 import { Table } from "./primitives.tsx";
 
+/** `-%4,69` stays on one line: a break after the minus would read as a positive number. */
+const keepMinus = (text: string) => text.replaceAll("-%", "-\u2060%");
+
 /** Why a rule has no result, or an incomplete one, for some quarters: which quarter to load. */
 function MissingNote({ rule, missing }: { rule: RuleId; missing: readonly MissingQuarter[] }) {
   if (missing.length === 0) return null;
-  const what =
-    rule === "restated_comparatives" ? "Kalemlerin ne kadar değiştiği hesaplanamaz" : "Bu kural hesaplanamadı";
+  const what = rule === "restated_comparatives" ? "kaç kalemin değiştiği hesaplanamaz" : "bu kural hesaplanamadı";
   return (
     <div className="notice">
       <ul className="plain-list">
         {missing.map(({ needed, quarters }) => (
           <li key={needed}>
-            {quarters.map(formatQuarter).join(", ")}: {what}; {formatQuarter(needed)} raporları da gerekir ve yüklü
-            değil.
+            {quarters.map(formatQuarter).join(", ")}: {what}. Bunun için {formatQuarter(needed)} raporları da gerekli;
+            bu raporlar yüklü değil.
           </li>
         ))}
       </ul>
@@ -88,7 +90,7 @@ export function FindingGroup({
                     <p className="muted">{item.company_title ?? "Unvan bilgisi yok"}</p>
                   </th>
                   <td>
-                    <Link href={`/bulgular/${encodeURIComponent(item.id)}`}>{item.headline}</Link>
+                    <Link href={`/bulgular/${encodeURIComponent(item.id)}`}>{keepMinus(item.headline)}</Link>
                   </td>
                   <td>{formatQuarter(`${item.year}-${item.quarter}`)}</td>
                   <td className="statement-amount">{formatValue(item.size)}</td>
