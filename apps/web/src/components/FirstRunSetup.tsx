@@ -94,9 +94,9 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
   );
   const sourceRef = useRef<EventSource | null>(null);
 
-  // A quarter downloaded since the page was opened is already in the free space measured after it.
+  // A quarter downloaded since the page was opened is already on the disk, also when a few files were lost.
   const estimatedBytes = useMemo(() => {
-    const downloaded = Object.values(progress).filter((p) => p.status === "done");
+    const downloaded = Object.values(progress).filter((p) => p.status === "done" || p.status === "incomplete");
     return estimateDiskBytes(selected, [...loadedQuarters, ...downloaded.map((p) => p.quarter)]);
   }, [selected, loadedQuarters, progress]);
   const lowDiskSpace = freeBytes !== null && estimatedBytes > freeBytes;
@@ -253,8 +253,8 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
         <div>
           <h1>İlk kurulum</h1>
           <p className="muted">
-            Vigil tüm verileri bilgisayarınızda tutar. İndirmek istediğiniz KAP dönemlerini seçin; her dönem, arşiv ve
-            veritabanı birlikte yaklaşık {formatBytes(ESTIMATED_BYTES_PER_QUARTER)} alan kullanır.
+            Vigil tüm verileri bilgisayarınızda tutar. İndirmek istediğiniz KAP dönemlerini seçin; arşiv ve veritabanı
+            dahil her dönem yaklaşık {formatBytes(ESTIMATED_BYTES_PER_QUARTER)} alan kullanır.
           </p>
         </div>
         {hasReadyData && (
