@@ -94,7 +94,11 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
   );
   const sourceRef = useRef<EventSource | null>(null);
 
-  const estimatedBytes = useMemo(() => estimateDiskBytes(selected, loadedQuarters), [selected, loadedQuarters]);
+  // A quarter downloaded since the page was opened is already in the free space measured after it.
+  const estimatedBytes = useMemo(() => {
+    const downloaded = Object.values(progress).filter((p) => p.status === "done");
+    return estimateDiskBytes(selected, [...loadedQuarters, ...downloaded.map((p) => p.quarter)]);
+  }, [selected, loadedQuarters, progress]);
   const lowDiskSpace = freeBytes !== null && estimatedBytes > freeBytes;
   const tightWhileDownloading =
     freeBytes !== null && estimatedBytes > 0 && !lowDiskSpace && estimatedBytes + TEMPORARY_BYTES > freeBytes;

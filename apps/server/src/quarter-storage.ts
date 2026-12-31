@@ -345,8 +345,9 @@ export async function finishRemoval(
     rmSync(join(options.rawDir, `${q.year}_${q.quarter}.zip`), { force: true });
   }
   if (options.downloadsDir) {
-    rawFreed += rawDirQuarterBytes(options.downloadsDir, q.year, q.quarter);
-    deleteDownloads(options.downloadsDir, (year, quarter) => year === q.year && quarter === q.quarter);
+    const bytes = rawDirQuarterBytes(options.downloadsDir, q.year, q.quarter);
+    const { left } = deleteDownloads(options.downloadsDir, (y, n) => y === q.year && n === q.quarter);
+    if (left.length === 0) rawFreed += bytes; // otherwise the next start deletes them
   }
 
   // 4. Keep vigil.settings.json quarters list in sync when the settings file exists.

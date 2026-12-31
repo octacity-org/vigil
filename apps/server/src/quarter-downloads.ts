@@ -9,13 +9,13 @@
  *
  * The server downloads into a folder of its own (`temporary`): once every file read from the zip is in the archive and
  * was compared with its copy there, the extracted files and the zip are deleted (#534), also those of a zip that was cut
- * off: its lost files are not in them. They stay when a file could not be stored; the next run downloads the quarter
- * again and replaces them. `deleteFinishedDownloads` removes at start-up what a stop before the deletion left.
+ * off: its lost files are not in them. They stay when a file could not be stored, until a later run has stored it or
+ * the zip was complete without it. `deleteFinishedDownloads` removes at start-up what a stop before the deletion left.
  *
  * Progress is reported after each step: the quarter, its phase, files done and total, and the errors so far.
  */
 import { join } from "node:path";
-import { type DownloadOptions, deleteDownloads, downloadToStore } from "./downloader.ts";
+import { type DownloadOptions, deleteDownloads, downloadToStore, hasEarlierFiles } from "./downloader.ts";
 import type { Store } from "./zova.ts";
 
 export interface Quarter {
@@ -173,7 +173,8 @@ export async function runQuarterDownloads(store: Store, options: RunOptions = {}
       [q.year, q.quarter, status, now().toISOString(), stored.imported, stored.skipped, failed, lost, error],
     );
     // After the status: a stop in between leaves files, never a quarter that looks unfinished.
-    if (options.temporary && download.recovered.length > 0 && stored.error === null && failed === 0) {
+    const kept = !download.complete && hasEarlierFiles(download, stored.dir);
+    if (options.temporary && download.recovered.length > 0 && stored.error === null && failed === 0 && !kept) {
       deleteDownloads(rawDir, (year, quarter) => year === q.year && quarter === q.quarter);
     }
     quartersDone += 1;

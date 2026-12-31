@@ -357,6 +357,15 @@ export async function downloadToStore(
   return { download, stored };
 }
 
+/**
+ * Whether the quarter's folder has files this download did not extract. An earlier attempt left them because it could not
+ * store them, so they are only deleted once a complete zip has replaced them (#534).
+ */
+export function hasEarlierFiles(download: DownloadResult, dir: string): boolean {
+  const extracted = new Set(download.recovered.map((p) => basename(p)));
+  return existsSync(dir) && readdirSync(dir).some((name) => !extracted.has(name));
+}
+
 /** What a download leaves in its folder: a quarter's extracted files, its zip and an unfinished zip. */
 const QUARTER_ENTRY = /^(\d{4})_([1-4])(?:\.zip|\.zip\.part)?$/;
 
