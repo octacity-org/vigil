@@ -253,8 +253,8 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
         <div>
           <h1>İlk kurulum</h1>
           <p className="muted">
-            Vigil tüm verileri bilgisayarınızda tutar. İndirmek istediğiniz KAP dönemlerini seçin; ham dosyalar dönem
-            başına yaklaşık {formatBytes(ESTIMATED_BYTES_PER_QUARTER)} alan kullanır.
+            Vigil tüm verileri bilgisayarınızda tutar. İndirmek istediğiniz KAP dönemlerini seçin; her dönem, arşiv ve
+            veritabanı birlikte yaklaşık {formatBytes(ESTIMATED_BYTES_PER_QUARTER)} alan kullanır.
           </p>
         </div>
         {hasReadyData && (
