@@ -11,14 +11,14 @@ export const GROUP_SIZE = 10;
 /** What a rule's size is, and what orders it when that is something else. */
 export const SIZE_NOTES: Readonly<Record<RuleId, string>> = {
   gross_margin_change:
-    "Büyüklük: marj değişimi, yüzde puan. Artış ve azalış birlikte, değişimin mutlak değerine göre sıralanır.",
+    "Büyüklük: marj değişimi, yüzde puan. Büyüklüğe göre sıralama, artış ve azalışı birlikte mutlak değere göre yapar.",
   profit_cash_divergence:
     "Büyüklük: kâr ile nakit akışı arasındaki fark, TL. Büyüklüğe göre sıralama, farkın ortalama toplam varlıklara oranına göredir.",
   restated_comparatives: "Büyüklük: yeniden sunulan bilanço kalemi sayısı.",
 };
 
 const REAL_SECTOR =
-  "Kapsam: genel şablon. Mali kuruluşlar, holdingler ve KAP sektörü bilinmeyen şirketler için hesaplanmaz.";
+  "Kapsam: genel şablon. KAP'ta mali kuruluş sayılan şirketler (çoğu holding dahil) ve türü belirlenemeyen şirketler için hesaplanmaz.";
 
 /** Which reports a rule reads (decision 0017). Without it an empty group would read as "no company changed". */
 export const SCOPE_NOTES: Readonly<Record<RuleId, string>> = {

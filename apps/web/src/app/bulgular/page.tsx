@@ -90,6 +90,7 @@ export default async function FindingsPage({
       {/* The key makes the selects follow a link on this page: React keeps their old choice otherwise. */}
       <form
         key={findingListHref(shown)}
+        autoComplete="off" // the browser would restore an applied choice when the reader goes back
         method="get"
         action="/bulgular"
         className="filter-form"
@@ -181,7 +182,7 @@ export default async function FindingsPage({
       {groups &&
         loaded.length > 0 &&
         reports !== 0 &&
-        (total === 0 && groups.every((g) => missingFor(g).length === 0) ? (
+        (total === 0 && !query.rule && !query.template && groups.every((g) => missingFor(g).length === 0) ? (
           <EmptyFindings query={{ ...shown, quarter: one ?? undefined }} />
         ) : (
           groups.map((g) => (
