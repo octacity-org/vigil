@@ -20,10 +20,15 @@ type QualityFile = QualityQuarter["files"][number];
 const reasonOf = ({ status, reason }: QualityFile) =>
   (status === "fail" ? failedCheck(reason) : status === "known_error" ? reason : null) ?? QUALITY_REASONS[status];
 
+/** The company, and the document id: a company can have two reports in a quarter. */
 function ReportLink({ file }: { file: string }) {
   const report = reportOfFile(file);
   if (report === null) return file;
-  return <Link href={companyReportHref(report.code, report.documentId)}>{report.code}</Link>;
+  return (
+    <Link href={companyReportHref(report.code, report.documentId)}>
+      {report.code} <span className="muted">{report.documentId}</span>
+    </Link>
+  );
 }
 
 /**
@@ -54,8 +59,8 @@ export default async function QualityPage() {
     <div className="page-stack">
       <h1>Veri kalitesi</h1>
       <p className="muted">
-        Yüklü raporların tutarlılık kontrollerinden nasıl geçtiği. Okunamayan dosyalar burada sayılmaz.{" "}
-        <Link href="/metodoloji#kontroller">Kontroller neyi karşılaştırır?</Link>
+        Vigil, yüklü raporlardaki rakamların birbirini tutup tutmadığını kontrol eder. Okunamayan dosyalar burada
+        sayılmaz. <Link href="/metodoloji#kontroller">Kontroller neyi karşılaştırır?</Link>
       </p>
       {error && (
         <output className="notice notice-error" role="alert">
@@ -95,17 +100,17 @@ export default async function QualityPage() {
             </Table>
           </section>
 
-          <section className="page-stack" aria-label="Bulgu üretilmeyen raporlar">
-            <h2>Bulgu üretilmeyen raporlar</h2>
+          <section className="page-stack" aria-label="Kontroller nedeniyle bulgu üretilmeyen raporlar">
+            <h2>Kontroller nedeniyle bulgu üretilmeyen raporlar</h2>
             {blocked.length === 0 ? (
-              <p>Kontrolden geçemeyen rapor yok.</p>
+              <p>Böyle bir rapor yok.</p>
             ) : (
               <>
                 <p className="muted">
                   Bu raporlar şirket sayfasında gösterilir, ama bulgu üretmez. Birden çok kontrol geçmediyse ilki
                   yazılır.
                 </p>
-                <Table caption="Bulgu üretilmeyen raporlar ve nedenleri">
+                <Table caption="Kontroller nedeniyle bulgu üretilmeyen raporlar ve nedenleri">
                   <thead>
                     <tr>
                       <th scope="col">Şirket</th>
@@ -117,9 +122,9 @@ export default async function QualityPage() {
                   <tbody>
                     {blocked.map((f) => (
                       <tr key={f.file}>
-                        <td>
+                        <th scope="row">
                           <ReportLink file={f.file} />
-                        </td>
+                        </th>
                         <td>{formatQuarter(f.quarter)}</td>
                         <td>
                           <DataQualityBadge quality={f.status} />
@@ -136,7 +141,11 @@ export default async function QualityPage() {
           {unchecked.length > 0 && (
             <section className="page-stack" aria-label="Kontrol edilmeyen raporlar">
               <h2>Kontrol edilmeyen raporlar</h2>
-              <p className="muted">{QUALITY_REASONS.not_checked}</p>
+              <p className="muted">
+                Banka, katılım bankası, finans ve sigorta şirketleri için tutarlılık kontrolleri henüz tanımlı değil.
+                Rakamları şirket sayfasında görünür, ama kontrol edilmemiştir. Kontrolün gerektirdiği satırlar
+                bulunmayan başka raporlar da burada yer alabilir.
+              </p>
               {unchecked.map((q) => (
                 <details key={q.quarter}>
                   <summary>

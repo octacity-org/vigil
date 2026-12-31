@@ -41,12 +41,15 @@ const STATEMENT_OF_CHECK: Readonly<Record<string, string>> = {
 /**
  * The check a report failed, in Turkish, from the API's reason (`{check id} at {cell}: …`), or null for a check
  * without a text here. It says that two amounts differ, not whose mistake that is: only a known filing error does.
+ * The row is the cell's, as in the filing; the number in the check's id is the row map's and differs in older filings.
  */
 export function failedCheck(reason: string | null): string | null {
   const id = /^(\w+)/.exec(reason ?? "")?.[1] ?? "";
   const text = FAILED_CHECKS[id];
   if (text !== undefined) return text;
-  const [, statement = "", row] = /^(income_statement|balance_sheet|cash_flow)_row_(\d+)_equals_rows_/.exec(id) ?? [];
-  if (row === undefined) return null;
-  return `Ara toplam: ${STATEMENT_OF_CHECK[statement]} ${row}. satırı, alt satırlarının toplamını tutmuyor.`;
+  const statement = /^(income_statement|balance_sheet|cash_flow)_row_\d+_equals_rows_/.exec(id)?.[1];
+  if (statement === undefined) return null;
+  const row = / at \S+-row-(\d+)/.exec(reason ?? "")?.[1];
+  const total = row === undefined ? "bir ara toplamı" : `${row}. satırı`;
+  return `Ara toplam: ${STATEMENT_OF_CHECK[statement]} ${total}, alt satırlarının toplamını tutmuyor.`;
 }

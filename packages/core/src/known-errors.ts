@@ -3,8 +3,7 @@
  *
  * A filing listed here is still blocked from findings (`blockingFailures` keeps returning the failure); the data
  * quality report shows it as `known_error` with the reason instead of `fail`. Add an entry only after reading the raw
- * file. Key: `${disclosure_id}|${check name}`. The reason is Turkish, because the quality page shows it (#171); it is
- * stored with the check results when a report is loaded.
+ * file. Key: `${disclosure_id}|${check name}`. The reason is Turkish, because the quality page shows it (#171).
  */
 export const KNOWN_FILING_ERRORS: ReadonlyMap<string, string> = new Map([
   [
