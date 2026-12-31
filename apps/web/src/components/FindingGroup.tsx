@@ -1,7 +1,7 @@
 import type { Finding, ListResponse, RuleId } from "@vigil/api-types";
 import Link from "next/link";
 import { type FindingListQuery, findingListHref } from "../lib/finding-filters.ts";
-import { type MissingQuarter, SIZE_NOTES } from "../lib/finding-groups.ts";
+import { coversTemplate, type MissingQuarter, SCOPE_NOTES, SIZE_NOTES } from "../lib/finding-groups.ts";
 import { FINDING_DEFINITIONS } from "../lib/methodology.ts";
 import { formatQuarter } from "../lib/settings-ui.ts";
 import { formatValue } from "../lib/values.ts";
@@ -11,7 +11,7 @@ import { Table } from "./primitives.tsx";
 function MissingNote({ rule, missing }: { rule: RuleId; missing: readonly MissingQuarter[] }) {
   if (missing.length === 0) return null;
   const what =
-    rule === "restated_comparatives" ? "Kalemlerin ne kadar değiştiği hesaplanamadı" : "Bu kural hesaplanamadı";
+    rule === "restated_comparatives" ? "Kalemlerin ne kadar değiştiği hesaplanamaz" : "Bu kural hesaplanamadı";
   return (
     <div className="notice">
       <ul className="plain-list">
@@ -49,20 +49,23 @@ export function FindingGroup({
 }) {
   const definition = FINDING_DEFINITIONS.find((d) => d.id === rule);
   const title = definition?.title ?? rule;
-  // "No change" is only true of a quarter for which the rule was computed.
+  const covered = query.template === undefined || coversTemplate(rule, query.template);
   const computed = rule === "restated_comparatives" || missing.flatMap((m) => m.quarters).length < quarters.length;
   return (
     <section className="page-stack" aria-label={title} id={rule}>
       <h2>
         {title} <span className="muted">· {findings.total} bulgu</span>
       </h2>
+      <p className="muted">
+        {covered ? SCOPE_NOTES[rule] : "Bu kural seçili şablonu kapsamaz."}{" "}
+        <Link href={`/metodoloji#${rule}`}>{definition?.code ?? rule} eşikleri ve formülü</Link>
+      </p>
       <MissingNote rule={rule} missing={missing} />
-      {findings.items.length === 0 && computed && (
-        <p>
-          {missing.length > 0 ? "Diğer dönemlerde bu" : "Bu"} kuralın eşiğini aşan bir değişim yok.{" "}
-          <Link href={`/metodoloji#${rule}`}>Eşikler ve formül</Link>
-        </p>
+      {/* Not "no change": the rule also skips companies, and reports a check stopped. */}
+      {findings.total === 0 && covered && computed && (
+        <p>{missing.length > 0 ? "Diğer dönemlerde listelenecek" : "Listelenecek"} bulgu yok.</p>
       )}
+      {findings.total > 0 && findings.items.length === 0 && <p>Bu sayfada bulgu yok; önceki sayfalara bakın.</p>}
       {findings.items.length > 0 && (
         <>
           <p className="muted">{SIZE_NOTES[rule]}</p>
@@ -98,7 +101,7 @@ export function FindingGroup({
       {query.rule === undefined && findings.total > findings.items.length && (
         <p>
           <Link href={findingListHref({ ...query, rule, cursor: undefined })} className="button">
-            Tümünü göster ({findings.total})
+            Tümünü göster ({findings.total})<span className="sr-only">: {title}</span>
           </Link>
         </p>
       )}

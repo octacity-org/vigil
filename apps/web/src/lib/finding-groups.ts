@@ -3,18 +3,33 @@
  * within a rule and never across rules (`docs/API.md`). A rule that needs an earlier report than the loaded ones could
  * not be computed for the quarter; that is said, because an empty group would read as "nothing changed".
  */
-import type { RuleId } from "@vigil/api-types";
+import type { RuleId, Template } from "@vigil/api-types";
 
 /** Findings shown per rule while all rules are shown; the rest is behind the group's link. */
 export const GROUP_SIZE = 10;
 
 /** What a rule's size is, and what orders it when that is something else. */
 export const SIZE_NOTES: Readonly<Record<RuleId, string>> = {
-  gross_margin_change: "Büyüklük: marj değişimi, yüzde puan.",
+  gross_margin_change:
+    "Büyüklük: marj değişimi, yüzde puan. Artış ve azalış birlikte, değişimin mutlak değerine göre sıralanır.",
   profit_cash_divergence:
     "Büyüklük: kâr ile nakit akışı arasındaki fark, TL. Büyüklüğe göre sıralama, farkın ortalama toplam varlıklara oranına göredir.",
   restated_comparatives: "Büyüklük: yeniden sunulan bilanço kalemi sayısı.",
 };
+
+const REAL_SECTOR =
+  "Kapsam: genel şablon. Mali kuruluşlar, holdingler ve KAP sektörü bilinmeyen şirketler için hesaplanmaz.";
+
+/** Which reports a rule reads (decision 0017). Without it an empty group would read as "no company changed". */
+export const SCOPE_NOTES: Readonly<Record<RuleId, string>> = {
+  gross_margin_change: REAL_SECTOR,
+  profit_cash_divergence: REAL_SECTOR,
+  restated_comparatives: "Kapsam: genel, holding ve sigorta şablonları.",
+};
+
+/** Whether a rule reads reports of this template (`packages/core/src/signals.ts`). */
+export const coversTemplate = (rule: RuleId, template: Template): boolean =>
+  template === "general" || (rule === "restated_comparatives" && (template === "holding" || template === "insurance"));
 
 /** The quarter whose report a rule needs besides the report itself, or null when it needs none (decisions 0014, 0018). */
 export function neededQuarter(rule: RuleId, quarter: string): string | null {

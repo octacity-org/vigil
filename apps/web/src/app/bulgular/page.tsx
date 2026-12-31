@@ -15,7 +15,7 @@ import {
   TEMPLATE_OPTIONS,
   toFindingFilters,
 } from "../../lib/finding-filters.ts";
-import { GROUP_SIZE, missingQuarters } from "../../lib/finding-groups.ts";
+import { coversTemplate, GROUP_SIZE, missingQuarters } from "../../lib/finding-groups.ts";
 import { mockApiEnabled } from "../../lib/mock-mode.ts";
 import { formatQuarter } from "../../lib/settings-ui.ts";
 
@@ -68,13 +68,10 @@ export default async function FindingsPage({
   const reports = one === null ? null : (meta?.quarters.find((q) => q.quarter === one)?.files ?? 0);
   const total = groups?.reduce((n, g) => n + g.findings.total, 0) ?? 0;
   const quartersShown = one === null ? loaded : [one];
-  // S1 and S2 read the general template only, so a missing quarter explains nothing about another one. S3 finds without
-  // the earlier report; only its findings lack something.
+  // S3 finds without the earlier report; only its findings lack something.
   const missingFor = ({ rule, findings }: { rule: RuleId; findings: ListResponse<Finding> }) => {
-    const applies =
-      rule === "restated_comparatives"
-        ? findings.total > 0
-        : query.template === undefined || query.template === "general";
+    const covered = query.template === undefined || coversTemplate(rule, query.template);
+    const applies = covered && (rule !== "restated_comparatives" || findings.total > 0);
     return applies ? missingQuarters(rule, quartersShown, loaded) : [];
   };
   const page = query.rule ? groups?.[0]?.findings : undefined;
@@ -116,7 +113,9 @@ export default async function FindingsPage({
         </label>
         <label className="form-field">
           <span className="form-field-label">Dönem</span>
-          <select name="quarter" className="text-input" defaultValue={shown.quarter ?? ALL_QUARTERS}>
+          <select name="quarter" className="text-input" defaultValue={shown.quarter ?? ""}>
+            {/* Without an answer from the API the latest quarter is not known. */}
+            {shown.quarter === undefined && <option value="">Son dönem</option>}
             <option value={ALL_QUARTERS}>Tüm dönemler</option>
             {quarters.map((q) => (
               <option key={q} value={q}>
@@ -156,7 +155,11 @@ export default async function FindingsPage({
           {error}
         </output>
       )}
-      {groups && loaded.length === 0 && <p>Yüklü rapor yok.</p>}
+      {groups && loaded.length === 0 && (
+        <p>
+          Yüklü rapor yok. <Link href="/kurulum">Dönem indirin</Link>
+        </p>
+      )}
       {groups && loaded.length > 0 && (
         <p className="muted">
           {one === null ? "Tüm dönemler" : formatQuarter(one)}
