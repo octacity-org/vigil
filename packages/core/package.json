@@ -6,6 +6,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "entities": "7.0.0"
+    "entities": "9.0.0"
   }
 }
