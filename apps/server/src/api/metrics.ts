@@ -160,7 +160,7 @@ async function inputStep(
       reason: {
         code: i.reason_code === null ? "missing_input" : (String(i.reason_code) as ReasonCode),
         message: i.reason_message === null ? `${label} hesaplanamadı.` : String(i.reason_message),
-        needs: [id],
+        needs: i.reason_code === "template_not_supported" ? [] : [id],
         ...(i.needed_report === null ? {} : { report: String(i.needed_report) }),
       },
     },

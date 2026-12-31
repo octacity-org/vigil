@@ -50,7 +50,7 @@ A value has either `source` (read) or `calculation` (computed), never both.
 { "code": "missing_input", "message": "Satışların maliyeti raporda yok.", "needs": ["cost_of_sales"] }
 ```
 
-`code` is one of `missing_input`, `zero_denominator`, `template_not_supported`, `period_mismatch`, `blocked_by_check` (the report failed a blocking check, #19), `not_applicable` (e.g. gross margin for a bank). `message` is Turkish, for the UI. `needs` lists the inputs that would make it computable. `report` (`YYYY-Q`, optional) is the company's report that is not loaded, when that is why: load that quarter.
+`code` is one of `missing_input`, `zero_denominator`, `template_not_supported`, `period_mismatch`, `blocked_by_check` (the report failed a blocking check, #19), `not_applicable` (e.g. gross margin for a bank). `message` is Turkish, for the UI. `needs` lists the inputs that would make it computable. `report` (`YYYY-Q`, optional) is the company's report that is not loaded, when a value is missing for that reason. `needs` can list more than that report has.
 
 ### Period
 
@@ -282,7 +282,7 @@ Every error has the same shape and an HTTP status:
   | The company's earlier report, with the same consolidation, is not loaded | `not_computable` | `missing_input`, with `report` (also on the metric) |
   | Vigil does not compute metrics from this statement of the report: another template, or a cash flow statement in the direct form | `not_computable` | `template_not_supported` |
 
-  An input that is not used is not listed: the twelve-month metrics of a year-end report take the year from that report alone.
+  An input that is itself computed (`ebitda_a`, `net_debt`) carries its own reason. An input that is not used is not listed: the twelve-month EBITDA of a report that covers twelve months is that report's own.
 - `period_end` is the latest period end among the metrics, `null` when the report has none.
 
 ### Downloads
