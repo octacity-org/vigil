@@ -37,8 +37,8 @@
     "web": "bun run --cwd apps/web dev"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.2.4",
-    "@types/bun": "1.2.22",
+    "@biomejs/biome": "2.6.12",
+    "@types/bun": "1.5.0",
     "typescript": "5.9.2"
   }
 }
