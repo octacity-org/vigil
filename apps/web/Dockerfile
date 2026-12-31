@@ -8,7 +8,7 @@
 #   (`http://server:8787`). The browser never calls the API directly: it calls `/v1/...` on this app, which forwards
 #   to `VIGIL_API_URL` (#435), so nothing about the API is fixed when the image is built.
 
-FROM oven/bun:1.4.4-slim AS build
+FROM oven/bun:1.5.0-slim AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
@@ -23,7 +23,7 @@ COPY apps/web apps/web
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN cd apps/web && bun run build
 
-FROM oven/bun:1.4.4-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
