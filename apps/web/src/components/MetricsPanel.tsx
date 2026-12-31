@@ -29,7 +29,7 @@ function MetricItem({ metric, periodEnd }: { metric: Metric; periodEnd: string |
   const period = value.period && (
     <>
       <PeriodLabel period={value.period} />
-      {lastYear && <span className="muted"> geçen yılın aynı çeyreği</span>}
+      {lastYear && <span className="muted"> bir yıl önceki aynı çeyrek</span>}
     </>
   );
   if (value.status === "not_computable") {
@@ -77,7 +77,12 @@ export function MetricsPanel({ metrics, template }: { metrics: MetricsResponse; 
   if (metrics.metrics.length === 0) {
     return <p className="muted">Bu rapor için hesaplanmış ölçüt yok.</p>;
   }
-  if (metrics.metrics.every((m) => m.value.status === "not_computable" && m.value.reason.code === "not_applicable")) {
+  // A general-template report is only missing a statement; its list says so.
+  const defined = template === "general";
+  if (
+    !defined &&
+    metrics.metrics.every((m) => m.value.status === "not_computable" && m.value.reason.code === "not_applicable")
+  ) {
     const name = template ? `${TEMPLATE_LABELS[template].toLocaleLowerCase("tr-TR")} şablonu` : "bu raporun şablonu";
     return <p className="notice">Vigil'in ölçütleri {name} için tanımlı değil; bu rapor için hesaplanmaz.</p>;
   }

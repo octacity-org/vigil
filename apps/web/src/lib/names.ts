@@ -3,7 +3,6 @@
  * internal name reaches a page. Metric names come with the API's answer (`Metric.label`).
  */
 import type { PeriodType, Template } from "@vigil/api-types";
-import { formatDate } from "./format.ts";
 
 export const TEMPLATE_LABELS: Readonly<Record<Template, string>> = {
   general: "Genel",
@@ -58,7 +57,7 @@ const INPUT_NAMES: Readonly<Record<string, string>> = {
 /** What follows the line in a code: `d_and_a:previous_year_to_date`. */
 const INPUT_PERIODS: Readonly<Record<string, string>> = {
   three_month: "3 aylık",
-  previous_year_to_date: "yıl başından önceki çeyreğin sonuna kadar",
+  previous_year_to_date: "önceki çeyrek sonuna kadar",
   prior_year: "geçen yılın aynı dönemi",
   prior_year_to_date: "geçen yılın aynı dönemi",
   prior_year_end: "önceki yıl sonu",
@@ -80,7 +79,8 @@ export function inputName(code: string): string {
   const name = INPUT_NAMES[line];
   const periods = rest.map((p) => INPUT_PERIODS[p]);
   if (name === undefined || periods.includes(undefined)) return code;
-  return `${name} (${periods.join(", ")})`;
+  const period = periods.join(", ");
+  return name.endsWith(")") ? `${name.slice(0, -1)}, ${period})` : `${name} (${period})`;
 }
 
 /**
@@ -95,6 +95,7 @@ export function readableReason(message: string): string {
     return `${TEMPLATE_LABELS[template as Template]} şablonunda tanımlı değil.`;
   }
   return message
-    .replace(/\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, (d) => formatDate(d))
+    .replace(/^\S+(?= hesaplanamadı\.$)/, inputName) // an input the API has no name for
+    .replace(/\b(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g, "$3.$2.$1")
     .replace(/\b(\d{4})-(0[1-9]|1[0-2])\b(?!-)/g, "$2.$1");
 }
