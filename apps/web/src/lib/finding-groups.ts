@@ -4,6 +4,7 @@
  * not be computed for the quarter; that is said, because an empty group would read as "nothing changed".
  */
 import type { RuleId, Template } from "@vigil/api-types";
+import { ruleCoverage } from "./company-findings.ts";
 
 /** Findings shown per rule while all rules are shown; the rest is behind the group's link. */
 export const GROUP_SIZE = 10;
@@ -27,9 +28,11 @@ export const SCOPE_NOTES: Readonly<Record<RuleId, string>> = {
   restated_comparatives: "Kapsam: genel, holding ve sigorta şablonları.",
 };
 
-/** Whether a rule reads reports of this template (`packages/core/src/signals.ts`). */
-export const coversTemplate = (rule: RuleId, template: Template): boolean =>
-  template === "general" || (rule === "restated_comparatives" && (template === "holding" || template === "insurance"));
+/** Whether a rule reads reports of this template. */
+export function coversTemplate(rule: RuleId, template: Template): boolean {
+  const coverage = ruleCoverage(template);
+  return coverage === "all" || (coverage === "restated_only" && rule === "restated_comparatives");
+}
 
 /** The quarter whose report a rule needs besides the report itself, or null when it needs none (decisions 0014, 0018). */
 export function neededQuarter(rule: RuleId, quarter: string): string | null {

@@ -3,7 +3,8 @@
  * `/bulgular?rule=gross_margin_change&quarter=2026-2&sort=-date`. Values the API would refuse are dropped here, so a
  * hand-edited link still opens the list rather than an error.
  *
- * Without a quarter the page opens on the latest one (#535); `quarter=all` asks for all of them.
+ * Without a quarter the page opens on the latest one (#535), or on all of them for one company; `quarter=all` asks for
+ * all of them.
  */
 import type { FindingFilters, RuleId, Template } from "@vigil/api-types";
 import { TEMPLATE_LABELS } from "./companies.ts";
@@ -34,7 +35,7 @@ export const ALL_QUARTERS = "all";
 export interface FindingListQuery {
   rule?: RuleId;
   template?: Template;
-  /** `YYYY-Q`, e.g. `2026-2`, or `ALL_QUARTERS`; without it the latest loaded quarter is shown. */
+  /** `YYYY-Q`, e.g. `2026-2`, or `ALL_QUARTERS`; without it the page chooses. */
   quarter?: string;
   /** Any code of the company, e.g. `KATMR` (#536). */
   company?: string;

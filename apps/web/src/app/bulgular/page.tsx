@@ -1,4 +1,4 @@
-import type { Finding, ListResponse, Meta, RuleId } from "@vigil/api-types";
+import type { Finding, ListResponse, Meta, RuleId, Template } from "@vigil/api-types";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyFindings } from "../../components/EmptyFindings.tsx";
@@ -22,12 +22,22 @@ import { formatQuarter } from "../../lib/settings-ui.ts";
 export const metadata: Metadata = { title: "Bulgular" };
 export const dynamic = "force-dynamic";
 
+/** The template of a company typed into the filter; null for a code Vigil has no report of. */
+async function companyTemplate(code: string): Promise<Template | null> {
+  try {
+    return (await api.company(code)).template;
+  } catch (cause) {
+    if (cause instanceof ApiClientError && cause.code === "not_found") return null;
+    throw cause;
+  }
+}
+
 /**
  * The finding list (#81, #241): filters (rule, template, quarter, company) and sort (size, date) are a plain GET form, so they
  * live in the URL, survive a reload and can be shared, and the page works without JavaScript.
  *
  * It opens on the latest loaded quarter, with one group per rule and the first findings of each (#535). A chosen rule is
- * shown alone, in pages.
+ * shown alone, in pages. For one company it opens on every quarter, as the company page's link expects (#536).
  */
 export default async function FindingsPage({
   searchParams,
@@ -39,6 +49,9 @@ export default async function FindingsPage({
   let meta: Meta | null = null;
   let groups: { rule: RuleId; findings: ListResponse<Finding> }[] | null = null;
   let error: string | null = null;
+  // What the rules' coverage is judged by: the chosen template, or the chosen company's.
+  let template: Template | undefined = query.template;
+  let unknownCompany = false;
   // The quarter shown, which the page's links keep.
   let shown = query;
   try {
@@ -47,7 +60,7 @@ export default async function FindingsPage({
       .map((q) => q.quarter)
       .sort()
       .at(-1);
-    shown = { ...query, quarter: query.quarter ?? latest };
+    shown = { ...query, quarter: query.quarter ?? (query.company ? ALL_QUARTERS : latest) };
     const filters = toFindingFilters(shown);
     const rules = query.rule ? [query.rule] : RULE_OPTIONS.map((o) => o.value);
     groups = await Promise.all(
@@ -56,6 +69,11 @@ export default async function FindingsPage({
         findings: await api.findings(query.rule ? filters : { ...filters, rule, limit: GROUP_SIZE, cursor: undefined }),
       })),
     );
+    if (query.company) {
+      const known = await companyTemplate(query.company);
+      unknownCompany = known === null;
+      template ??= known ?? undefined;
+    }
   } catch (cause) {
     if (!(cause instanceof ApiClientError)) throw cause;
     error = cause.message;
@@ -70,7 +88,7 @@ export default async function FindingsPage({
   const quartersShown = one === null ? loaded : [one];
   // S3 finds without the earlier report; only its findings lack something.
   const missingFor = ({ rule, findings }: { rule: RuleId; findings: ListResponse<Finding> }) => {
-    const covered = query.template === undefined || coversTemplate(rule, query.template);
+    const covered = template === undefined || coversTemplate(rule, template);
     const applies = covered && (rule !== "restated_comparatives" || findings.total > 0);
     return applies ? missingQuarters(rule, quartersShown, loaded) : [];
   };
@@ -179,10 +197,14 @@ export default async function FindingsPage({
           {formatQuarter(one)} raporları yüklü değil. <Link href="/ayarlar">Ayarlar sayfasından dönem ekleyin</Link>
         </p>
       )}
+      {unknownCompany && loaded.length > 0 && <p className="notice">{query.company} koduyla yüklü rapor yok.</p>}
       {groups &&
         loaded.length > 0 &&
         reports !== 0 &&
-        (total === 0 && !query.rule && !query.template && groups.every((g) => missingFor(g).length === 0) ? (
+        !unknownCompany &&
+        (total === 0 &&
+        !hasFilters({ ...query, quarter: undefined }) &&
+        groups.every((g) => missingFor(g).length === 0) ? (
           <EmptyFindings query={{ ...shown, quarter: one ?? undefined }} />
         ) : (
           groups.map((g) => (
@@ -192,6 +214,7 @@ export default async function FindingsPage({
               findings={g.findings}
               missing={missingFor(g)}
               quarters={quartersShown}
+              template={template}
               query={{ ...shown, rule: query.rule }}
             />
           ))

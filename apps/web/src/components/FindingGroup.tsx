@@ -1,4 +1,4 @@
-import type { Finding, ListResponse, RuleId } from "@vigil/api-types";
+import type { Finding, ListResponse, RuleId, Template } from "@vigil/api-types";
 import Link from "next/link";
 import { type FindingListQuery, findingListHref } from "../lib/finding-filters.ts";
 import { coversTemplate, type MissingQuarter, SCOPE_NOTES, SIZE_NOTES } from "../lib/finding-groups.ts";
@@ -40,6 +40,7 @@ export function FindingGroup({
   findings,
   missing,
   quarters,
+  template,
   query,
 }: {
   rule: RuleId;
@@ -47,11 +48,13 @@ export function FindingGroup({
   missing: readonly MissingQuarter[];
   /** The quarters shown. */
   quarters: readonly string[];
+  /** The template all findings shown have, when one is known. */
+  template: Template | undefined;
   query: FindingListQuery;
 }) {
   const definition = FINDING_DEFINITIONS.find((d) => d.id === rule);
   const title = definition?.title ?? rule;
-  const covered = query.template === undefined || coversTemplate(rule, query.template);
+  const covered = template === undefined || coversTemplate(rule, template);
   const computed = rule === "restated_comparatives" || missing.flatMap((m) => m.quarters).length < quarters.length;
   return (
     <section className="page-stack" aria-label={title} id={rule}>
@@ -59,7 +62,9 @@ export function FindingGroup({
         {title} <span className="muted">· {findings.total} bulgu</span>
       </h2>
       <p className="muted">
-        {covered ? SCOPE_NOTES[rule] : "Bu kural seçili şablonu kapsamaz."}{" "}
+        {covered
+          ? SCOPE_NOTES[rule]
+          : `Bu kural ${query.template ? "seçili şablonu" : "bu şirketin şablonunu"} kapsamaz.`}{" "}
         <Link href={`/metodoloji#${rule}`}>{definition?.code ?? rule} eşikleri ve formülü</Link>
       </p>
       <MissingNote rule={rule} missing={missing} />
