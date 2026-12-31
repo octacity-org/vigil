@@ -90,7 +90,7 @@ export function inputName(code: string): string {
 export function readableReason(message: string): string {
   const template = /(\S+) şablonunda tanımlı değil\.$/.exec(message)?.[1];
   // A general-template report without the statement in its usual form (GSDHO's cash flow), not a template without it.
-  if (template === "general") return "Raporda bu ölçütün gerektirdiği tablo beklenen biçimde bulunamadı.";
+  if (template === "general") return "Raporun ilgili tablosu Vigil'in okuduğu biçimde değil.";
   if (template !== undefined && template in TEMPLATE_LABELS) {
     return `${TEMPLATE_LABELS[template as Template]} şablonunda tanımlı değil.`;
   }

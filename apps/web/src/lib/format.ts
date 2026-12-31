@@ -24,7 +24,7 @@ function formatDecimal(coefficient: bigint, fractionDigits: number, prefix = "")
 
 /**
  * The same number with exactly `digits` decimals, halves away from zero. A value that is not zero never reads as zero:
- * `<0,01`, or `>-0,01` below zero.
+ * `<0,01`, or `0 ile -0,01 arasında` below zero.
  */
 function formatRounded(coefficient: bigint, fractionDigits: number, digits: number, prefix = ""): string {
   const negative = coefficient < 0n;
@@ -32,10 +32,10 @@ function formatRounded(coefficient: bigint, fractionDigits: number, digits: numb
   const divisor = 10n ** BigInt(fractionDigits);
   const rounded = (2n * magnitude + divisor) / (2n * divisor);
   const tiny = rounded === 0n && magnitude !== 0n;
-  const [shown, sign] = tiny ? [1n, negative ? ">-" : "<"] : [rounded, negative ? "-" : ""];
+  const [shown, sign] = tiny ? [1n, negative ? `${prefix}0 ile -` : "<"] : [rounded, negative ? "-" : ""];
   const unit = 10n ** BigInt(digits);
   const fraction = digits > 0 ? `,${(shown % unit).toString().padStart(digits, "0")}` : "";
-  return `${sign}${prefix}${integerFormat.format(shown / unit)}${fraction}`;
+  return `${sign}${prefix}${integerFormat.format(shown / unit)}${fraction}${tiny && negative ? " arasında" : ""}`;
 }
 
 /** Format a whole-TL amount, retaining its precision in the requested scale. */

@@ -98,6 +98,7 @@ function Details({ value }: { value: Value }) {
   }
   return (
     <>
+      <p>Bu değer KAP'taki tek bir hücreden okunmadı.</p>
       <ExactRatio value={value} />
       {value.period?.start && <p>{formatDateRange(value.period.start, value.period.end)}</p>}
     </>
