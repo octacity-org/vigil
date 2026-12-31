@@ -7,7 +7,7 @@
 # - Healthy once /v1/ready answers 200 (#200): start-up finished, not shutting down.
 # - SIGTERM (`docker compose down`) stops it gracefully (#198); give it the 30 s it may take (`stop_grace_period`).
 
-FROM oven/bun:1.4.4-slim AS deps
+FROM oven/bun:1.5.0-slim AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
@@ -16,7 +16,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/api-types/package.json packages/api-types/
 RUN bun install --frozen-lockfile --production --filter @vigil/server
 
-FROM oven/bun:1.4.4-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     VIGIL_DATA_DIR=/data \
