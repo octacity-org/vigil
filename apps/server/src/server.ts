@@ -319,29 +319,37 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
     if (!stopping) cancelTimer = schedule(tick, PROCESS_EVERY_MS);
   };
 
-  // A quarter whose removal the last shutdown or crash interrupted (#526). First in the queue, before the processor.
-  for (const q of unfinishedRemovals(store)) {
-    const quarter = `${q.year}-${q.quarter}`;
-    queue
-      .add(`finish removing quarter ${quarter}`, () =>
-        finishRemoval(store, db, q, { rawDir: join(dataDir, "raw"), settingsPath }),
-      )
-      .then((r) => log("info", "finished removing a quarter", { quarter, ...r }))
-      .catch(() => {}); // the queue has logged it; tried again at the next start
-  }
-
   // The collector's downloads go here, not to `raw`: that folder also has the files of `bun run download` (#534). The
   // first download and the reconciler each have their own, since both can work on the same quarter.
   const incoming = {
     downloads: join(dataDir, "incoming", "downloads"),
     reconcile: join(dataDir, "incoming", "reconcile"),
   };
-  // What a stop left behind. Nothing reads these files again: a quarter not done yet is downloaded from the start.
-  const leftOver = [
-    ...deleteFinishedDownloads(store, incoming.downloads),
-    ...deleteDownloads(incoming.reconcile, () => true),
-  ];
-  if (leftOver.length > 0) log("info", "deleted files of finished downloads", { deleted: leftOver });
+
+  // A quarter whose removal the last shutdown or crash interrupted (#526). First in the queue, before the processor.
+  for (const q of unfinishedRemovals(store)) {
+    const quarter = `${q.year}-${q.quarter}`;
+    queue
+      .add(`finish removing quarter ${quarter}`, () =>
+        finishRemoval(store, db, q, {
+          rawDir: join(dataDir, "raw"),
+          downloadsDir: incoming.downloads,
+          settingsPath,
+        }),
+      )
+      .then((r) => log("info", "finished removing a quarter", { quarter, ...r }))
+      .catch(() => {}); // the queue has logged it; tried again at the next start
+  }
+
+  // What a stop left behind of quarters that are done, and of every reconciliation. The files of a quarter not done yet
+  // stay until its next download replaces them.
+  for (const r of [
+    deleteFinishedDownloads(store, incoming.downloads),
+    deleteDownloads(incoming.reconcile, () => true),
+  ]) {
+    if (r.deleted.length > 0) log("info", "deleted files of finished downloads", { deleted: r.deleted });
+    if (r.left.length > 0) log("warn", "files of finished downloads not deleted", { left: r.left });
+  }
 
   const collectors: { stop: () => Promise<void> }[] = [];
   let downloads: Downloads | null = null;
@@ -415,6 +423,7 @@ export async function startServer(options: ServerOptions): Promise<VigilServer> 
           store,
           db,
           rawDir: join(dataDir, "raw"),
+          downloadsDir: incoming.downloads,
           settingsPath,
           downloads,
           enqueue: (name, fn) => queue.add(name, fn),

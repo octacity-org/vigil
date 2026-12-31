@@ -8,7 +8,17 @@
  *   its deflate stream until it ends, never by searching for the next `PK` signature, which can occur inside
  *   compressed data.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { emptyQuarterImport, importQuarter, type QuarterImport } from "./import.ts";
@@ -352,29 +362,35 @@ const QUARTER_ENTRY = /^(\d{4})_([1-4])(?:\.zip|\.zip\.part)?$/;
 
 /**
  * Delete what the downloads of the quarters `drop` selects left in `dir` (#534). Only for a folder of the server's own:
- * `data/raw` also has the files developers keep. Anything not named like a download is left alone, links are removed
- * without following them, and an entry that cannot be deleted (a file another program has open on Windows) is left for
- * the next start. Returns the names deleted.
+ * `data/raw` also has the files developers keep. Anything not named like a download is left alone, and links are never
+ * followed, `dir` itself included. An entry that cannot be deleted (a file another program has open on Windows) is
+ * left for the next start. Returns the paths deleted and left.
  */
-export function deleteDownloads(dir: string, drop: (year: number, quarter: number) => boolean): string[] {
+export function deleteDownloads(
+  dir: string,
+  drop: (year: number, quarter: number) => boolean,
+): { deleted: string[]; left: string[] } {
+  const out = { deleted: [] as string[], left: [] as string[] };
   let names: string[];
   try {
+    if (!lstatSync(dir).isDirectory()) return out;
     names = readdirSync(dir);
-  } catch {
-    return []; // nothing downloaded yet, or the folder cannot be read
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") out.left.push(dir); // it is there but cannot be read
+    return out;
   }
-  const deleted: string[] = [];
   for (const name of names) {
     const m = QUARTER_ENTRY.exec(name);
     if (m === null || !drop(Number(m[1]), Number(m[2]))) continue;
+    const path = join(dir, name);
     try {
-      rmSync(join(dir, name), { recursive: true, force: true });
-      deleted.push(name);
+      rmSync(path, { recursive: true, force: true });
+      out.deleted.push(path);
     } catch {
-      // tried again at the next start
+      out.left.push(path);
     }
   }
-  return deleted;
+  return out;
 }
 
 /** Read a list of raw files, one `{year}_{quarter}/{file name}` per line; `#` starts a comment. Grouped by quarter. */

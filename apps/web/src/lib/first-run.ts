@@ -7,9 +7,12 @@ import type { DownloadEvent, DownloadState, Meta, QuarterDownloadStatus } from "
 
 /**
  * What a stored quarter takes, archive and database together (#534): 974 MB for 2026/2 and 931 MB for 2025/2, measured on
- * 2026-12-28. The extracted files, about as much again, are deleted once the quarter is stored.
+ * 2026-12-28. The extracted files are deleted once the quarter is stored (`TEMPORARY_BYTES`).
  */
 export const ESTIMATED_BYTES_PER_QUARTER = 1_000_000_000;
+
+/** Space needed besides, while a quarter is downloaded: its extracted files (981 MB for 2026/2) and its zip. */
+export const TEMPORARY_BYTES = 1_000_000_000;
 
 /** First quarter with KAP bulk financial statement downloads. */
 export const FIRST_KAP_QUARTER = "2009-1";

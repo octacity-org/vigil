@@ -65,7 +65,7 @@ export interface ReconcileOptions extends DownloadOptions {
   rawDir?: string;
   /**
    * `rawDir` is the caller's own (the server's): compare each file stored now with its copy in the archive, and delete
-   * the zip and its files after a run without a failure (#534). `bun run reconcile` keeps them.
+   * the zip and its files unless one could not be stored (#534). `bun run reconcile` keeps them.
    */
   temporary?: boolean;
   now?: () => Date;
@@ -164,7 +164,9 @@ export async function reconcileQuarter(
     });
     out.failed.push(...imported.failed);
     out.error = imported.error;
+    const failed = new Set(imported.failed.map((f) => f.file));
     for (const name of missing) {
+      if (failed.has(name)) continue; // its copy in the archive is not the file: leave the disclosure open
       const id = parseFilename(name).disclosure_id;
       if (filesByDisclosure(store, id).length === 0) continue;
       out.stored.push({ disclosure_id: id, file_name: name });
@@ -194,7 +196,7 @@ export async function reconcileQuarter(
     }
   }
   save(store, out);
-  if (options.temporary && out.complete && out.failed.length === 0 && out.error === null) {
+  if (options.temporary && out.failed.length === 0 && out.error === null) {
     deleteDownloads(rawDir, (y, q) => y === year && q === quarter);
   }
   return out;

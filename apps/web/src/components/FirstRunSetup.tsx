@@ -22,6 +22,7 @@ import {
   initialProgressMap,
   type QuarterProgress,
   RECOMMENDED_START_QUARTER,
+  TEMPORARY_BYTES,
 } from "../lib/first-run.ts";
 import { Badge, Button } from "./primitives.tsx";
 
@@ -95,6 +96,8 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
 
   const estimatedBytes = useMemo(() => estimateDiskBytes(selected, loadedQuarters), [selected, loadedQuarters]);
   const lowDiskSpace = freeBytes !== null && estimatedBytes > freeBytes;
+  const tightWhileDownloading =
+    freeBytes !== null && estimatedBytes > 0 && !lowDiskSpace && estimatedBytes + TEMPORARY_BYTES > freeBytes;
 
   const progressRows = useMemo(
     () => Object.values(progress).sort((a, b) => b.quarter.localeCompare(a.quarter)),
@@ -334,6 +337,13 @@ export function FirstRunSetup({ meta, settings, downloadState, availableQuarters
           {lowDiskSpace && (
             <output className="notice notice-warning">
               Boş disk alanı tahmini gereksinimden az. Daha az dönem seçebilir veya diskte yer açabilirsiniz.
+            </output>
+          )}
+
+          {tightWhileDownloading && (
+            <output className="notice notice-warning">
+              İndirme sırasında geçici olarak yaklaşık {formatBytes(TEMPORARY_BYTES)} daha gerekir; boş disk alanı buna
+              yetmeyebilir.
             </output>
           )}
 
