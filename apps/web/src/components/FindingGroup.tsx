@@ -1,0 +1,107 @@
+import type { Finding, ListResponse, RuleId } from "@vigil/api-types";
+import Link from "next/link";
+import { type FindingListQuery, findingListHref } from "../lib/finding-filters.ts";
+import { type MissingQuarter, SIZE_NOTES } from "../lib/finding-groups.ts";
+import { FINDING_DEFINITIONS } from "../lib/methodology.ts";
+import { formatQuarter } from "../lib/settings-ui.ts";
+import { formatValue } from "../lib/values.ts";
+import { Table } from "./primitives.tsx";
+
+/** Why a rule has no result, or an incomplete one, for some quarters: which quarter to load. */
+function MissingNote({ rule, missing }: { rule: RuleId; missing: readonly MissingQuarter[] }) {
+  if (missing.length === 0) return null;
+  const what =
+    rule === "restated_comparatives" ? "Kalemlerin ne kadar değiştiği hesaplanamadı" : "Bu kural hesaplanamadı";
+  return (
+    <div className="notice">
+      <ul className="plain-list">
+        {missing.map(({ needed, quarters }) => (
+          <li key={needed}>
+            {quarters.map(formatQuarter).join(", ")}: {what}; {formatQuarter(needed)} raporları da gerekir ve yüklü
+            değil.
+          </li>
+        ))}
+      </ul>
+      <p>
+        <Link href="/ayarlar">Ayarlar sayfasından dönem ekleyin</Link>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * One rule's findings (#535), in the chosen order. `query` has the quarter shown, so a link to the rest of the group
+ * stays on it when a newer quarter is loaded meanwhile.
+ */
+export function FindingGroup({
+  rule,
+  findings,
+  missing,
+  quarters,
+  query,
+}: {
+  rule: RuleId;
+  findings: ListResponse<Finding>;
+  missing: readonly MissingQuarter[];
+  /** The quarters shown. */
+  quarters: readonly string[];
+  query: FindingListQuery;
+}) {
+  const definition = FINDING_DEFINITIONS.find((d) => d.id === rule);
+  const title = definition?.title ?? rule;
+  // "No change" is only true of a quarter for which the rule was computed.
+  const computed = rule === "restated_comparatives" || missing.flatMap((m) => m.quarters).length < quarters.length;
+  return (
+    <section className="page-stack" aria-label={title} id={rule}>
+      <h2>
+        {title} <span className="muted">· {findings.total} bulgu</span>
+      </h2>
+      <MissingNote rule={rule} missing={missing} />
+      {findings.items.length === 0 && computed && (
+        <p>
+          {missing.length > 0 ? "Diğer dönemlerde bu" : "Bu"} kuralın eşiğini aşan bir değişim yok.{" "}
+          <Link href={`/metodoloji#${rule}`}>Eşikler ve formül</Link>
+        </p>
+      )}
+      {findings.items.length > 0 && (
+        <>
+          <p className="muted">{SIZE_NOTES[rule]}</p>
+          <Table caption={title}>
+            <thead>
+              <tr>
+                <th scope="col">Şirket</th>
+                <th scope="col">Bulgu</th>
+                <th scope="col">Dönem</th>
+                <th scope="col" className="statement-amount">
+                  Büyüklük
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {findings.items.map((item) => (
+                <tr key={`${item.document_id}-${item.rule}`}>
+                  <th scope="row">
+                    <Link href={`/sirketler/${encodeURIComponent(item.company_code)}`}>{item.company_code}</Link>
+                    <p className="muted">{item.company_title ?? "Unvan bilgisi yok"}</p>
+                  </th>
+                  <td>
+                    <Link href={`/bulgular/${encodeURIComponent(item.id)}`}>{item.headline}</Link>
+                  </td>
+                  <td>{formatQuarter(`${item.year}-${item.quarter}`)}</td>
+                  <td className="statement-amount">{formatValue(item.size)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </>
+      )}
+      {query.rule === undefined && findings.total > findings.items.length && (
+        <p>
+          <Link href={findingListHref({ ...query, rule, cursor: undefined })} className="button">
+            Tümünü göster ({findings.total})
+          </Link>
+        </p>
+      )}
+    </section>
+  );
+}
