@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -255,18 +256,33 @@ function removeUnfinished(path: string): void {
 }
 
 /**
- * Undo a write that was cut off (#582). A process that is killed while it writes leaves `{path}-journal` behind, and
- * the next open for writing uses it to put the file back as it was. `probeFormat` only reads, so it cannot do that and
- * fails with `ZOVA_READ_ONLY`; this has to come first. The journal must never be deleted instead: without it the
- * half-written file stays as it is. Call with the lock held.
+ * The Zova format of the archive, after undoing a write that was cut off (#582). A process that is killed while it
+ * writes leaves `{path}-journal` behind, and the next open for writing uses it to put the file back as it was.
+ * `probeFormat` only reads, so it cannot do that and fails with `ZOVA_READ_ONLY`. The journal must never be deleted
+ * instead: without it the half-written file stays as it is. Call with the lock held.
  */
-function undoUnfinishedWrite(path: string): void {
-  if (!existsSync(`${path}-journal`)) return;
+function probeWhole(path: string): ReturnType<typeof probeFormat> {
+  const readOnly = (e: unknown) => e instanceof ZovaError && e.code === "ZOVA_READ_ONLY";
+  try {
+    return probeFormat(path);
+  } catch (e) {
+    if (!readOnly(e)) throw e;
+  }
+  let refused: unknown;
   try {
     Database.open(path).close();
-  } catch {
-    // Zova undoes the write before it checks the format, so an older file is refused here but is whole again. Anything
-    // else that is wrong with the file, `probeFormat` reports next.
+  } catch (e) {
+    refused = e; // also for an older format, but Zova undoes the write before it checks that
+  }
+  try {
+    return probeFormat(path);
+  } catch (e) {
+    if (!readOnly(e)) throw e;
+    throw new StoreError(
+      "io",
+      `cannot undo an unfinished write in ${path}: ${((refused ?? e) as Error).message}; check that Vigil may read and write this file and ${path}-journal, and do not delete the journal`,
+      path,
+    );
   }
 }
 
@@ -314,10 +330,9 @@ function verifyObjects(path: string): number {
  * by the new one, so a failure or a crash at any step leaves the old file in place. Call with the lock held.
  */
 export function upgradeStore(path: string): FormatUpgrade | null {
-  undoUnfinishedWrite(path);
   let format: ReturnType<typeof probeFormat>;
   try {
-    format = probeFormat(path);
+    format = probeWhole(path);
   } catch (e) {
     throw asStoreError(e, path);
   }
@@ -360,12 +375,41 @@ export function upgradeStore(path: string): FormatUpgrade | null {
 
 /** Make a new archive under another name first: a kill part way would leave a file that is not a Zova archive yet. */
 function createArchive(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false })) {
+    throw new StoreError("io", `${path} is a link to a file that is not there`, path);
+  }
   const next = creatingPath(path);
   removeUnfinished(next);
   Database.create(next).close();
-  // Left by an archive that is gone: SQLite would write its old pages into the new one.
-  for (const suffix of ["-journal", "-wal"]) rmSync(`${path}${suffix}`, { force: true });
+  // Left by an archive that was moved away: SQLite would write its old pages into the new one. Kept, because that
+  // archive may need it.
+  for (const suffix of ["-journal", "-wal"]) {
+    const left = `${path}${suffix}`;
+    if (existsSync(left)) renameSync(left, `${left}.${Date.now()}.old`);
+  }
   renameSync(next, path);
+}
+
+/**
+ * A kill just before a write reached the archive leaves a journal with nothing to undo. SQLite ignores it until the
+ * next write, but a backup refuses any journal that is not empty. Writing a value that is already there clears it. The
+ * archive works without this, so a failure (a full disk) does not stop the start.
+ */
+function clearUnusedJournal(db: Database, path: string): void {
+  if (!existsSync(`${path}-journal`)) return;
+  try {
+    const stmt = db.prepare("PRAGMA user_version");
+    let version: bigint;
+    try {
+      stmt.step();
+      version = stmt.columnInteger(0);
+    } finally {
+      stmt.close();
+    }
+    db.exec(`PRAGMA user_version = ${version}`);
+  } catch {
+    // the next write clears it
+  }
 }
 
 /**
@@ -390,6 +434,7 @@ export function openStore(
     try {
       if (!existsSync(path)) createArchive(path);
       db = Database.open(path);
+      clearUnusedJournal(db, path);
     } catch (e) {
       throw asStoreError(e, path);
     }
