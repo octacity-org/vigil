@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { DuckDBInstance } from "@duckdb/node-api";
-import type { CalculationStep, Metric, MetricsResponse } from "@vigil/api-types";
+import type { Metric, MetricsResponse, Value } from "@vigil/api-types";
 import { metricRoutes } from "../src/api/metrics.ts";
 import { migrate } from "../src/migrate.ts";
 import { MIGRATIONS } from "../src/schema.ts";
@@ -85,9 +85,16 @@ function metric(metrics: Metric[], id: string, type: string): Metric {
   expect(found).toHaveLength(1);
   return found[0] as Metric;
 }
-const input = (m: Metric, id: string) => m.value.calculation?.steps.find((s: CalculationStep) => s.id === id)?.value;
+/** The inputs a metric lists; the last step of a computed metric is its result, not an input. */
+function inputsOf(m: Metric): { id: string; value: Value }[] {
+  const steps = m.value.status === "not_reported" ? [] : (m.value.calculation?.steps ?? []);
+  return steps.flatMap((s) => ("value" in s ? [{ id: s.id, value: s.value }] : []));
+}
+const input = (m: Metric, id: string) => inputsOf(m).find((i) => i.id === id)?.value;
 
-const notLoaded = (year: number, quarter: number, id: string) => ({
+const reasonOf = (v: Value | undefined) => (v?.status === "not_computable" ? v.reason : undefined);
+
+const notLoaded = (year: number, quarter: number, id: string): Value => ({
   status: "not_computable",
   value: null,
   unit: "TRY",
@@ -98,29 +105,29 @@ const notLoaded = (year: number, quarter: number, id: string) => ({
     report: `${year}-${quarter}`,
   },
 });
-const notRead = (statement: string) => ({
+const notRead = (statement: string): Value => ({
   status: "not_computable",
   value: null,
   unit: "TRY",
   reason: { code: "template_not_supported", message: expect.stringContaining(statement), needs: [] },
 });
-const LEFT_EMPTY = { status: "not_reported", value: null, unit: "TRY" };
+const LEFT_EMPTY: Value = { status: "not_reported", value: null, unit: "TRY" };
 
 describe("the report with the input is not loaded", () => {
   test("the previous quarter: the input and the metric name it", async () => {
     const cfo = metric(await metricsWith(Q2), "cfo", "three_month");
     expect(input(cfo, "cfo")).toMatchObject({ status: "ok", value: "50000" });
     expect(input(cfo, "cfo:previous_year_to_date")).toEqual(notLoaded(2026, 1, "cfo:previous_year_to_date"));
-    expect(cfo.value.reason).toMatchObject({ code: "missing_input", report: "2026-1" });
+    expect(reasonOf(cfo.value)).toMatchObject({ code: "missing_input", report: "2026-1" });
   });
 
   test("the previous year end: the input, the metric, and the ratio that uses it name it", async () => {
     const metrics = await metricsWith(Q2);
     const ttm = metric(metrics, "ebitda_a_ttm", "ttm");
     expect(input(ttm, "ebitda_a:prior_full_year")).toEqual(notLoaded(2025, 4, "ebitda_a:prior_full_year"));
-    expect(ttm.value.reason).toMatchObject({ code: "missing_input", report: "2025-4" });
+    expect(reasonOf(ttm.value)).toMatchObject({ code: "missing_input", report: "2025-4" });
     const ratio = metric(metrics, "net_debt_to_ebitda", "ttm");
-    expect(ratio.value.reason).toMatchObject({ code: "missing_input", report: "2025-4" });
+    expect(reasonOf(ratio.value)).toMatchObject({ code: "missing_input", report: "2025-4" });
   });
 
   test("once the reports are loaded, no input and no metric says so", async () => {
@@ -129,8 +136,8 @@ describe("the report with the input is not loaded", () => {
     expect(metric(metrics, "ebitda_a_ttm", "ttm").value.status).toBe("ok");
     expect(JSON.stringify(metrics)).not.toContain("yüklü değil");
     for (const m of metrics) {
-      expect(m.value.reason?.report).toBeUndefined();
-      for (const s of m.value.calculation?.steps ?? []) expect(s.value?.reason?.report).toBeUndefined();
+      expect(reasonOf(m.value)?.report).toBeUndefined();
+      for (const i of inputsOf(m)) expect(reasonOf(i.value)?.report).toBeUndefined();
     }
   });
 
@@ -145,15 +152,15 @@ describe("the company left the cell empty", () => {
   test("in the report itself", async () => {
     const fcf = metric(await metricsWith(Q2), "fcf", "cumulative"); // the filing has no capital expenditure
     expect(input(fcf, "capex")).toEqual(LEFT_EMPTY);
-    expect(fcf.value.reason).toEqual({ code: "missing_input", message: expect.any(String), needs: ["capex"] });
+    expect(reasonOf(fcf.value)).toEqual({ code: "missing_input", message: expect.any(String), needs: ["capex"] });
   });
 
   test("in the previous quarter's report, which is loaded", async () => {
     const empty = { ...Q1, tables: [income(1, 2026), cashFlow(1, 2026, undefined)] };
     const cfo = metric(await metricsWith(empty, Q2), "cfo", "three_month");
     expect(input(cfo, "cfo:previous_year_to_date")).toEqual(LEFT_EMPTY);
-    expect(cfo.value.reason?.code).toBe("missing_input");
-    expect(cfo.value.reason?.report).toBeUndefined(); // loading a report would not help
+    expect(reasonOf(cfo.value)?.code).toBe("missing_input");
+    expect(reasonOf(cfo.value)?.report).toBeUndefined(); // loading a report would not help
   });
 });
 
@@ -183,7 +190,7 @@ describe("Vigil does not compute metrics from the statement", () => {
     const direct = { ...Q1, tables: [income(1, 2026), cashFlow(1, 2026, 20_000, "510011")] };
     const cfo = metric(await metricsWith(direct, Q2), "cfo", "three_month");
     expect(input(cfo, "cfo:previous_year_to_date")).toEqual(notRead("önceki çeyrek raporunun nakit akış tablosundan"));
-    expect(cfo.value.reason?.report).toBeUndefined();
+    expect(reasonOf(cfo.value)?.report).toBeUndefined();
   });
 });
 
@@ -209,8 +216,8 @@ test("a changed year end is a period mismatch and asks for no report: it is load
     ],
   };
   const ttm = metric(await metricsWith(yearEnd, changed), "ebitda_a_ttm", "ttm");
-  expect(ttm.value.reason?.code).toBe("period_mismatch");
-  expect(ttm.value.reason?.report).toBeUndefined();
+  expect(reasonOf(ttm.value)?.code).toBe("period_mismatch");
+  expect(reasonOf(ttm.value)?.report).toBeUndefined();
 });
 
 test("a first quarter that does not cover three months: no earlier report of the year exists", async () => {
@@ -220,10 +227,10 @@ test("a first quarter that does not cover three months: no earlier report of the
   const r = await api.get<MetricsResponse>(`/v1/companies/${short.ticker}/metrics?period=2026-1`);
   const cfo = metric(r.body.metrics, "cfo", "three_month");
   expect(cfo.value.status).toBe("not_computable");
-  expect(cfo.value.reason?.report).toBeUndefined();
+  expect(reasonOf(cfo.value)?.report).toBeUndefined();
   const before = input(cfo, "cfo:previous_year_to_date");
-  expect(before?.reason?.message).toBe("Bu dönemden önceki aylar için rapor yok.");
-  expect(before?.reason?.report).toBeUndefined();
+  expect(reasonOf(before)?.message).toBe("Bu dönemden önceki aylar için rapor yok.");
+  expect(reasonOf(before)?.report).toBeUndefined();
 });
 
 describe("migration 13", () => {
@@ -264,8 +271,8 @@ describe("migration 13", () => {
     expect(r.status).toBe(200);
     const before = input(metric(r.body.metrics, "cfo", "three_month"), "cfo:previous_year_to_date");
     expect(before?.status).toBe("not_computable");
-    expect(before?.reason?.code).toBe("missing_input");
-    expect(before?.reason?.message).toMatch(/hesaplanamadı\.$/);
-    expect(before?.reason?.report).toBeUndefined();
+    expect(reasonOf(before)?.code).toBe("missing_input");
+    expect(reasonOf(before)?.message).toMatch(/hesaplanamadı\.$/);
+    expect(reasonOf(before)?.report).toBeUndefined();
   });
 });
