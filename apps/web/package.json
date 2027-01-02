@@ -16,13 +16,13 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-is": "19.3.1",
-    "recharts": "3.11.1"
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.65.2",
-    "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0"
   }
 }
